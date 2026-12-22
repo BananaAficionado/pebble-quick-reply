@@ -12,7 +12,7 @@ from .service import Service
 from .suggest import Ollama
 
 PLACE_LASTS = 3 * 86400  # Better no weather than last week's city.
-DEFAULT_CANNED = "Yes|No|OK, thanks!|On my way|Can't talk now, I'll reply later|Call you soon"
+DEFAULT_CANNED = "Sure thing!|I'll have to have a look|Yes|No|OK, thanks!|On my way|Can't talk now, I'll reply later|Call you soon"
 
 
 def listed(text, separator=","):

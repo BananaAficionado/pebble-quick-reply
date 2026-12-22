@@ -28,7 +28,7 @@ from quickreply.model import Message, Offline, Thread, Uncertain
 from quickreply.secure import Channel, _derive
 from quickreply.service import Service
 from quickreply.context import Context, Event, Forecast, ICalendars
-from quickreply.suggest import Ollama, clean, kind_of
+from quickreply.suggest import Ollama, Waiting, clean, kind_of
 
 KEY = "a1" * 32
 
@@ -389,6 +389,37 @@ class Gmails(unittest.TestCase):
         m.set_content("<style>x{}</style><p>Hi &amp; bye</p><blockquote>old</blockquote>", subtype="html")
         from quickreply.gmail import _parse
         self.assertEqual(body_text(_parse(bytes(m))), "Hi & bye")
+
+
+class Unanswered(unittest.TestCase):
+    def waiting(self, *rows, gap=60):
+        return Waiting([Message(str(i), text, i * gap, me=who == "Me", who="" if who == "Me" else who)
+                        for i, (who, text) in enumerate(rows)])
+
+    def test_one_person_over_several_messages(self):
+        w = self.waiting(("Me", "Hi"), ("Sam", "are you around"), ("Sam", "tonight?"), ("Sam", "no rush"))
+        self.assertEqual((w.text, len(w.asked), w.group), ("are you around\ntonight?\nno rush", 1, False))
+        self.assertEqual(kind_of(w.text), "yes_no")
+        self.assertEqual(len(self.waiting(("Sam", "Can you get milk?"), ("Sam", "Did you book the vet?")).asked), 2)
+
+    def test_what_me_answered_is_done(self):
+        w = self.waiting(("Sam", "Free Friday?"), ("Me", "Yep"), ("Sam", "Great, see you then"))
+        self.assertEqual((w.text, w.asked), ("Great, see you then", []))
+        self.assertEqual(self.waiting(("Sam", "Lunch?"), ("Sam", "Morning!"), gap=86400).text, "Morning!")
+
+    def test_group_still_answering(self):
+        w = self.waiting(("Sam", "Who's up for the beach?"), ("Priya", "I\u2019m in!"), ("Tom", "me too, can bring snacks"))
+        self.assertEqual((w.text, [m.who for m in w.since]), ("Who's up for the beach?", ["Priya", "Tom"]))
+        self.assertEqual(kind_of(w.text), "yes_no")
+
+    def test_group_moved_on(self):
+        w = self.waiting(("Sam", "Who's up for the beach?"), ("Priya", "I'm in!"), ("Tom", "Guys I got the job!!"))
+        self.assertEqual((w.text, w.since), ("Guys I got the job!!", []))
+
+    def test_group_question_for_someone_else(self):
+        for text in ("Priya, did you bring the tent?", "did you bring the tent priya?"):
+            self.assertTrue(self.waiting(("Priya", "yeah!"), ("Sam", text)).elsewhere, text)
+        self.assertFalse(self.waiting(("Priya", "yeah!"), ("Sam", "Priya's coming, are you?")).elsewhere)
 
 
 class ManagementPage(unittest.TestCase):

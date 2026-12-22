@@ -24,6 +24,13 @@ KINDS = {
           {"first": "Let's take the train", "second": "I'd rather drive", "either": "Either works for me, you pick"}),
          ("Red or white wine?",
           {"first": "Red please", "second": "White for me", "either": "I'm easy, whatever you like"})]),
+    "several": (
+        "asks Me more than one thing",
+        {"yes": "says yes to all of it", "no": "says no to all of it, politely", "later": "will answer it all properly soon"},
+        [("Can you grab the kids at 3?\nAnd did you call the plumber?",
+          {"yes": "Yes to both, all sorted", "no": "Sorry, I can't do either today", "later": "Let me check on both and get back to you"}),
+         ("Want to come for dinner?\nWhat time do you finish?",
+          {"yes": "I'd love to, I'll tell you the time soon", "no": "Sorry, I can't make it", "later": "Let me check and get back to you"})]),
     "question": (
         "asks for a detail such as when, where, who, what or how, so yes or no would not answer it",
         {"checking": "will find out and tell them", "unknown": "doesn't know yet", "talk": "offers to call or talk about it"},
@@ -87,7 +94,7 @@ KINDS = {
           {"ok": "No worries, take your time", "thanks": "Thanks for the heads up", "ask": "How far away are you?"})]),
 }
 
-GIVEN = ("forecast", "known")  # Only when there are facts to answer with.
+GIVEN = ("forecast", "known", "several")  # Never the model's pick: these are worked out beforehand.
 
 SORT = ("What kind of text message is the new message? Answer with one kind.\n"
         + "\n".join("%s: %s" % (k, v[0]) for k, v in KINDS.items() if k not in GIVEN))
@@ -109,6 +116,7 @@ CHECK_IN = re.compile(r"\bhow('s it going|s it going| are you| have you been|'ve
 ENGLISH = re.compile(r"\b(the|a|an|is|are|you|your|i|we|it|to|do|did|can|for|my|still|any|ok|need|want|on|at|dinner|lunch|drinks|tomorrow|tonight)\b", re.I)
 ASKS_DETAIL = re.compile(r"(^|[,.!;:] *|\b(and|so|but|hey|ok|also|then) )(what|when|where|who|whose|which|how)\b(?! about)", re.I)
 ASKS_WHY = re.compile(r"\b(why (did|do|are|were|was|have|haven|is|would|won)|how come)", re.I)
+INVITES = re.compile(r"\b(who('s| is|s)? (up for|in|keen|coming|free|down|around|wants|can|could|has)|what about|how about)\b", re.I)
 OPTIONS = re.compile(r"\w,? or (?!not\b|no\b|what\b|so\b|something\b|anything\b|whatever\b|later\b)\w", re.I)
 
 
@@ -126,9 +134,67 @@ def kind_of(message):
         return "upset"
     if CHECK_IN.search(asked):
         return "check_in"
-    if ASKS_DETAIL.search(asked):
+    if ASKS_DETAIL.search(asked) and not INVITES.search(asked):
         return "question"
     return "yes_no"
+
+
+# Plainly an answer to whatever was asked. A small model can't tell reliably when a group changes the
+# subject, so anything else counts as a new one: the replies then fit the message on the watch.
+ANSWERS = re.compile(r"^\W*(yes|yeah|yep|yup|no|nah|nope|sure|ok|same|me too|me neither|maybe|not me|not sure|can'?t|count me|"
+                     r"i'?m (in|out|down|keen|up for)|i can|i can'?t|i'?ll|i'?d|i'?ve got (some|one|it)|sounds|\d)\b"
+                     r"|\b(works|suits|is better|sounds good)\b", re.I)
+PAUSE = 3 * 3600  # Messages further apart than this aren't one train of thought.
+
+
+def asks(message):
+    return re.search(r"\w[^.!?\n]*[?\uff1f]", message.text)
+
+
+def for_another(message, names):
+    """In a group: opens or ends with someone else's name, so it isn't for Me to answer."""
+    said = message.text.strip().lower()
+    return any(re.match(r"(hey |hi |ok |and |@)?%s\b(?!'s)" % re.escape(n), said) or re.search(r",? @?%s\s*\?+$" % re.escape(n), said)
+               for n in names if n != message.who.split(" ")[0].lower())
+
+
+class Waiting:
+    """What Me hasn't answered yet: `text`, what was said `before` it, and what others said `since`."""
+
+    def __init__(self, messages):
+        start = len(messages)
+        while start and not messages[start - 1].me and (
+                start == len(messages) or messages[start].ts - messages[start - 1].ts < PAUSE):
+            start -= 1
+        start = max(start, len(messages) - 8)
+        open_ = messages[start:]
+        people = {m.who for m in messages if not m.me and m.who}
+        names = {p.split(" ")[0].lower() for p in people if len(p.split(" ")[0]) > 1}
+        last = open_[-1]
+        self.group = len(people) > 1
+
+        def run(end):  # What the person at `end` said in one go, as people split a thought over messages.
+            first = end
+            while first and open_[first - 1].who == open_[end].who:
+                first -= 1
+            return first
+
+        end = len(open_) - 1
+        first = run(end)
+        self.elsewhere = False  # The latest question is for someone else.
+        if self.group:
+            mine = [i for i, m in enumerate(open_) if asks(m) and not for_another(m, names)]
+            if not any(i >= first for i in mine):
+                self.elsewhere = any(asks(m) for m in open_[first:])
+                # Others may still be answering an earlier question, which Me could answer too.
+                if mine and not self.elsewhere and ANSWERS.search(last.text.replace("\u2019", "'")):
+                    end = mine[-1]
+                    first = run(end)
+        chosen = open_[first:end + 1]
+        self.text = "\n".join(m.text for m in chosen)[-600:]
+        self.asked = [m for m in chosen if asks(m)]
+        self.before = messages[:start + first][-4:]
+        self.since = open_[end + 1:][-4:]
 
 
 DAYS = re.compile(r"\b(mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
@@ -191,24 +257,39 @@ class Ollama:
         why = {} if why is None else why
         if not messages:
             return []
-        last = messages[-1]
-        if SECRETS.search(last.text):
+        if messages[-1].me:
+            return []
+        if any(SECRETS.search(m.text) for m in messages[-3:] if not m.me):
             why["kind"] = "secret"
             return []  # Most likely a scam or a login code: nothing to help along.
-        kind = kind_of(last.text)
-        chat = "\n".join("%s: %s" % ("Me" if m.me else (m.who or thread_name), m.text[:400]) for m in messages[-5:-1])
-        new = "New message: " + last.text[:400]
-        shown = ("Earlier chat:\n%s\n\n%s" % (chat, new)) if chat else new
+
+        waiting = Waiting(messages)
+        if waiting.elsewhere:
+            why["kind"] = "elsewhere"
+            return []
+
+        def lines(some):
+            return "\n".join("%s: %s" % ("Me" if m.me else (m.who or thread_name), m.text[:300]) for m in some)
+
         for url in self._urls:
             try:
                 urllib.request.urlopen(url + "/api/version", timeout=1.5).close()
+                text = waiting.text
+                kind = "several" if len(waiting.asked) > 1 else kind_of(text)
+                chat = lines(waiting.before + waiting.since)
+                new = "New message: " + text
+                shown = "Earlier chat:\n%s\n\n%s" % (lines(waiting.before), new) if waiting.before else new
+                if waiting.since:
+                    shown += "\nOthers have answered:\n" + lines(waiting.since)
                 sorting = [t for kind, (_, _, examples) in KINDS.items() if kind not in GIVEN for message, _ in examples
                            for t in ("New message: " + message, json.dumps({"kind": kind}))]
-                asking = "?" in last.text or "\uff1f" in last.text
+                asking = "?" in text or "\uff1f" in text
                 likely = [k for k in KINDS if k not in ("choice",) + GIVEN and (asking or k not in ("question", "check_in"))]
                 kind = kind or self._ask(
                     url, SORT, sorting + [new], object_of({"kind": {"enum": likely}}), 0, 20)["kind"]
-                known = self._context.about(last.text, kind) if self._context else None
+                known = self._context.about(text, "yes_no" if kind == "several" else kind) if self._context else None
+                if known and kind == "several":
+                    known.kind = ""  # What Me knows answers only part of it.
                 about, slots, examples = KINDS[known and known.kind or kind]
                 facts = " ".join(known.facts) if known else ""
                 why.update(kind=known and known.kind or kind, facts=list(known.facts) if known else [],
@@ -220,7 +301,7 @@ class Ollama:
                 if known:
                     drafts.update(known.fixed)
                 replies = clean([drafts[k] for k in sorted(slots, key=lambda k: not known or k != known.first)],
-                                last.text, "\n".join((chat, last.text, facts)))
+                                text, "\n".join((chat, text, facts)))
                 if replies:
                     return replies
             except (OSError, ValueError, KeyError, TypeError):

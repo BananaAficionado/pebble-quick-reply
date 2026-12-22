@@ -120,6 +120,14 @@ Never forward its ports on your router.
 - With cloud dictation on in the Pebble app, that service hears your recording. Choose local with no
   fallback to keep it on your devices.
 
+## Several messages and groups
+
+- Suggestions cover everything one person has sent since your last message, not just the latest.
+- In a group, they answer an earlier question while others are still answering it. Once somebody says
+  something else, they answer that instead.
+- A group question that names someone else gets no suggestions, only dictation and your quick replies.
+- A reply goes to the whole conversation, never to one message in it.
+
 ## Develop
 
 ```
