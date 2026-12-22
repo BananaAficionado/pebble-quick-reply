@@ -27,6 +27,17 @@ static int s_result_in;
 static AppTimer *s_dots_timer;
 static int s_dots;
 
+// While replies are on their way, dots hold their places. Then they type themselves in, one a little
+// after another.
+#define PLACES 3
+#define CHAR_MS 32
+#define ROW_DELAY_MS 220
+#define TYPING_MOST_MS 1800
+static bool s_waiting;  // The menu is showing places rather than replies.
+static Fx s_typing_fx;
+static int s_typing_ms, s_typed_ms;
+static bool s_typing;
+
 static void next_dots(void *unused) {
   s_dots_timer = NULL;
   bool thinking = s_menu_window && g_suggesting, sending = s_confirm_window && s_state == SENDING;
@@ -42,7 +53,7 @@ static void start_dots(void) {
 }
 
 // The rows: suggestions (or one saying they're coming), dictate, then canned replies.
-static int suggestion_rows(void) { return g_suggesting ? 1 : g_suggestions.count; }
+static int suggestion_rows(void) { return g_suggesting ? PLACES : g_suggestions.count; }
 
 static uint16_t row_count(MenuLayer *menu, uint16_t section, void *context) {
   return suggestion_rows() + 1 + g_canned.count;
@@ -57,10 +68,37 @@ static const char *row_text(int row) {
 
 static int16_t row_height(MenuLayer *menu, MenuIndex *index, void *context) { return ROW; }
 
+#define ALL 1000
+
+// How many letters of a reply to show. 0 while it's still being waited for.
+static int letters_typed(int row) {
+  if (g_suggesting) return 0;
+  if (!s_typing) return ALL;
+  int ms = s_typed_ms - row * ROW_DELAY_MS;
+  return ms > 0 ? ms / CHAR_MS + 1 : 0;
+}
+
+static const char *first_letters(const char *text, int count) {
+  static char out[256];
+  if (count == ALL) return text;
+  const char *end = text;
+  for (; *end && count; count--) {
+    do end++; while ((*end & 0xc0) == 0x80);  // The rest of a letter that takes several bytes.
+  }
+  size_t size = end - text;
+  if (size >= sizeof(out)) return text;
+  memcpy(out, text, size);
+  out[size] = 0;
+  return out;
+}
+
 static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *context) {
   GRect b = layer_get_bounds(cell);
-  if (g_suggesting && index->row == 0) {
-    fx_dots(ctx, grect_center_point(&b), menu_cell_layer_is_highlighted(cell) ? GColorWhite : ACCENT, s_dots);
+  int letters = index->row < suggestion_rows() ? letters_typed(index->row) : ALL;
+  if (!letters) {
+    // Each row's dots follow the ones above, so they ripple down the screen.
+    fx_dots(ctx, grect_center_point(&b), menu_cell_layer_is_highlighted(cell) ? GColorWhite : ACCENT,
+            s_dots + 8 - index->row * 2);
     return;
   }
   const char *text = row_text(index->row);
@@ -74,7 +112,9 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
   GSize size = graphics_text_layout_get_content_size(text, font, box, GTextOverflowModeTrailingEllipsis,
                                                      GTextAlignmentCenter);
   box.origin.y = (b.size.h - size.h) / 2 - 4;
-  graphics_draw_text(ctx, text, font, box, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  // Placed by the whole reply, so the lines stay where they are while it's typed.
+  graphics_draw_text(ctx, first_letters(text, letters), font, box, GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
 }
 
 static int selected_y(void) {
@@ -102,15 +142,35 @@ static void on_select(MenuLayer *menu, MenuIndex *index, void *context) {
   else vibes_double_pulse();
 }
 
+static void on_typing(int p) {
+  s_typed_ms = s_typing_ms * p / 1000;
+  layer_mark_dirty(menu_layer_get_layer(s_menu));
+}
+
+static void on_typed(void) {
+  s_typing = false;
+  layer_mark_dirty(menu_layer_get_layer(s_menu));
+}
+
 void reply_window_update(void) {
   if (!s_menu_window) return;
   MenuIndex at = menu_layer_get_selected_index(s_menu);
-  bool moved = at.row > 0;
+  if (s_waiting && !g_suggesting && g_suggestions.count) {
+    s_typing_ms = 0;
+    for (int i = 0; i < g_suggestions.count; i++) {
+      int ms = i * ROW_DELAY_MS + (int)strlen(g_suggestions.cell[i][0]) * CHAR_MS;
+      if (ms > s_typing_ms) s_typing_ms = ms;
+    }
+    if (s_typing_ms > TYPING_MOST_MS) s_typing_ms = TYPING_MOST_MS;
+    s_typing = true;
+    fx_start(&s_typing_fx, s_typing_ms, Linear, on_typing, on_typed);
+  }
+  int places = s_waiting ? PLACES : 0;
+  s_waiting = g_suggesting;
   menu_layer_reload_data(s_menu);
-  // The one "Thinking" row became several, so keep the same reply under the cursor.
-  if (moved) {
-    int row = at.row + suggestion_rows() - 1;
-    menu_layer_set_selected_index(s_menu, MenuIndex(0, row), MenuRowAlignCenter, false);
+  // Fewer replies than places: keep the same row under the cursor.
+  if (places && at.row >= places && suggestion_rows() != places) {
+    menu_layer_set_selected_index(s_menu, MenuIndex(0, at.row - places + suggestion_rows()), MenuRowAlignCenter, false);
   }
 }
 
@@ -122,10 +182,13 @@ static void menu_load(Window *window) {
   menu_layer_set_highlight_colors(s_menu, ACCENT, GColorWhite);
   menu_layer_set_click_config_onto_window(s_menu, window);
   layer_add_child(root, menu_layer_get_layer(s_menu));
+  s_waiting = g_suggesting;
+  s_typing = false;
   start_dots();
 }
 
 static void menu_unload(Window *window) {
+  fx_stop(&s_typing_fx);
   if (s_dictation) dictation_session_destroy(s_dictation);
   s_dictation = NULL;
   menu_layer_destroy(s_menu);

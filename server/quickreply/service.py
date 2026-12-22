@@ -6,7 +6,10 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 
-from .model import Offline, Uncertain
+from .model import Message, Offline, Uncertain
+
+REHEARSAL = ("Can you pick up milk on the way home?", "I didn't get the job", "Did you want the red one or the blue one?",
+             "What time does it start?", "I got the job!", "How was your weekend?", "Running ten minutes late")
 
 
 class Service:
@@ -124,6 +127,12 @@ class Service:
                 while len(self._suggestions) > 40:
                     self._suggestions.popitem(last=False)
             return job
+
+    def rehearse(self):
+        """Has the model read its instructions for each kind of message once. A slow machine takes half a
+        minute over that the first time, and seconds from then on."""
+        for text in REHEARSAL if self._suggester else ():
+            self._model.submit(self._suggester, "Sam", [Message("rehearsal", text, 0)])
 
     def _wants_reply(self, thread):
         return (self._suggester is not None and thread.can_reply and not thread.last_me

@@ -219,7 +219,7 @@ const pages = {
         el('div', null,
           card('calendar', 'Calendars', 'Used only when a message is about a day or time', pill(state.calendars.length ? state.calendars.length + ' added' : 'None', state.calendars.length ? 'good' : ''),
             el('ul.list', null, state.calendars.map((name, index) => el('li', null, el('.grow', null, name), el('span.end', null, action('Remove', 'danger', async () => changed(await call('remove_calendar', { index }), 'Removed.'), e3))))),
-            cal.node, el('p.dim.small', null, 'In Google Calendar: Settings, your calendar, Integrate calendar, Secret address in iCal format. Replies only ever say busy or free.'), e3,
+            cal.node, el('p.dim.small', null, 'Google: Settings, your calendar, Integrate calendar, Secret address in iCal format. Outlook: Settings, Shared calendars, Publish a calendar. iPhone: in Calendar, tap Calendars, the ⓘ beside an iCloud calendar, Public Calendar, Share Link. Replies only ever say busy or free.'), e3,
             el('.row', null, action('Add calendar', 'main', async () => changed(await call('add_calendar', { url: cal.input.value }), 'Added.'), e3))),
           card('weather', 'Weather', 'From Open-Meteo, which gets your position to about 10 km', pill(state.place ? 'On' : 'Off', state.place ? 'good' : ''),
             place.node, e4, el('.row', null, action('Save', 'main', async () => changed(await call('save_place', { place: place.input.value }), 'Saved.'), e4))))),

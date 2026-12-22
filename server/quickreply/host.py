@@ -62,6 +62,7 @@ class Host:
         if old:
             old.stop()
         threading.Thread(target=service.poll_forever, daemon=True).start()
+        service.rehearse()
 
     def note(self, text, bad=False):
         """Remembers that something happened. Never who wrote, or what."""
