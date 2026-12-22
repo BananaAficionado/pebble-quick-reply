@@ -11,6 +11,7 @@
   h2 { margin: 0 0 8px; font-size: 18px; }
   section { margin-top: 16px; padding: 16px; background: var(--card); border-radius: 14px; }
   p, ol { margin: 0 0 12px; } h1 + p { margin: 0 4px; color: var(--dim); }
+  h3 { margin: 18px 0 8px; font-size: 16px; } summary { padding: 8px 0; font-weight: 600; } details { margin-top: 8px; } ul { margin: 0; padding-left: 22px; }
   ol { padding-left: 22px; } li { margin-bottom: 6px; }
   label { display: block; margin-bottom: 6px; font-weight: 600; }
   input { width: 100%; box-sizing: border-box; padding: 12px; font: inherit; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 10px; }
@@ -24,6 +25,7 @@
   #accents button[aria-checked=true] { outline: 3px solid var(--dim); outline-offset: 2px; }
   .good { color: var(--good); } .bad { color: var(--bad); }
 </style>
+<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAMAAADVRocKAAAACXBIWXMAAAAAAAAAAQCEeRdzAAADAFBMVEUAAAAAAP8AUa8AVKsAVaoAVaoAVqoFWasUYrAgarUvdLk6e71Af8BPisRWj8ddk8lqnM5+qdSNs9mhwOCvyuS3z+e90+nA1erG2ezN3u7Y5fLp8Pjy9/v7/P7///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8A/wC/a8Q6AAABAHRSTlP///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AU/cHJQAAAt9JREFUeJzdmtmiojAMhstScObo4ah38/7PNpcqggtQ2kFxJ6XpxsXkTpT/I2maNthAkA+Lg88rOtYM5N4/ppxY6RNKBJMDqJX2zQL65sYLwIn8TemJiF+uOjT6INwBXfCdGr0PxQ1glzqQBTcnegB1rt9ZWj0BXqwP+hXgdHyfdg1S7E+/J3gMUW+xRweuLkzggUcHLqnq2QM+QYjcF4k3Sz3rEz7FPPh/AWGcJlEYKgQ4b+uqNgCEsznKu7B7jgUrz7IVUSZCswQjf1f5qfPBjmgUkP5EGvqdJav8rAGYLbWnR7TcggQQQDOD6RdkLRQlCBBmmvHpLco2wEhDgJnO+L5Ykp5QgHAuUxDF9yhhgQNQWeq2+XkcECfDGQeIyQLU7CSp/rTUBnAsWpU+tPwCADiFigNiewyoQYMM3MlzYPxQt+IAbDdSL7UBQzsVTP0jiWEAZfkI/1/g6z+WALE/IB7CHNDuKht9JaDemYcfAziU6tllBbA3BeCLeg4RSdaeB5lEK89p2q21UWnxGgAzyPPoUSrGZ60pgPyiyGKHA/BhTYxXuHKN21UAABIuY8yCgwO0YNgWEWLJBOYMIFan4M2/qXrRB34AASR3U9n+9mnAnAQAVSPpzaNlMa7PgGeD4n3MJALB+L6LQHwIcJrBo6CyGqpaEIDv16rODLI2hxIZTMlmp9+AEAE3UXCpOG90W6jLzhi8LqlF1eZbbxx0m0DSbGdf+DdJrJCWKmk15cdjukZoc84ao0acDOdloZhn2oB3E/nRQB8PMN3hYQFsqyylVgDzHSQOgOnPbAClxb4FAzBKTzzAMD3RAN8NiHF6IgHWDY4CYJGeKIBNeqIAe2t5ImLZJsiRsQmaQOHzBb/oAMxnjNgkfbLHYZ7on0B/Ltz/LPVFuJZJjyHqd+g9wIcLonoBdN64RnwcGnDuxODYg2MCdHDDYZgkR08uXzg4vzF2eOa6Y7diiMES/g/0eOoSvXmFugAAAABJRU5ErkJggg==" width="56" height="56" alt="">
 <h1>Quick Reply</h1>
 <p>Answer iPhone messages from your watch.</p>
 <section>
@@ -44,12 +46,44 @@
 </section>
 <section>
   <h2>Open it when a message arrives</h2>
+  <p>A shortcut on this iPhone opens Quick Reply on the watch. It needs iOS 27, and takes about three minutes.</p>
+  <h3>Make the shortcut</h3>
   <ol>
-    <li>In Apple's Shortcuts app, add an automation for notifications from your messaging app.</li>
-    <li>Set it to run immediately.</li>
-    <li>Add Pebble's <b>Launch Watch App on Watch</b> action and choose Quick Reply.</li>
+    <li>Open Quick Reply on the watch once. Then open Apple’s <b>Shortcuts</b> app.</li>
+    <li>Tap <b>+</b>. If it asks what the shortcut should do, tap <b>Edit</b> at the top right.</li>
+    <li>In the list of actions, tap <b>Automation</b>, then <b>Notification</b>.</li>
+    <li>Tap <b>App</b> and choose your messaging apps, such as WhatsApp, Messenger and Messages. If it only takes one, make a shortcut for each.</li>
+    <li>Tap the search bar at the bottom, search for <b>Launch Watch App</b> and add <b>Launch Watch App on Watch</b>, from Pebble.</li>
+    <li>Tap <b>Watch App</b> in that action and choose <b>Quick Reply</b>.</li>
   </ol>
-  <p class="dim">Then mute that messaging app in Pebble's notification settings, so each message shows once.</p>
+  <h3>Make it run silently</h3>
+  <ol>
+    <li>Tap the small arrow <b>›</b> beside “When I receive a notification”.</li>
+    <li>Turn <b>Automation</b> on.</li>
+    <li>Turn <b>Notify</b> off. This stops the banner each time the shortcut runs.</li>
+    <li>If you see <b>Confirm Before Run</b>, turn it off too, or the iPhone asks you every time.</li>
+    <li>Tap <b>ⓘ</b>, then <b>Privacy</b>, and turn on <b>Allow Running When Locked</b>.</li>
+  </ol>
+  <h3>Try it</h3>
+  <ol>
+    <li>Tap <b>▶</b>. Quick Reply should open on the watch. If the iPhone asks for permission, choose <b>Always Allow</b>.</li>
+    <li>Tap back. It saves by itself.</li>
+    <li>In the Pebble app, open <b>Notifications</b> and mute the same messaging apps, so each message shows once. They still alert you on the iPhone.</li>
+    <li>Lock the iPhone and have someone message you.</li>
+  </ol>
+  <details>
+    <summary>Still getting a banner, or nothing opens?</summary>
+    <ul>
+      <li>A banner on every message: open the shortcut, tap › beside the trigger and check that Notify is off. Each shortcut has its own switch.</li>
+      <li>Nothing opens: check that Automation is on in the same place, and that the messaging app is allowed to send notifications in the iPhone’s Settings.</li>
+      <li>Works unlocked only: check Allow Running When Locked.</li>
+      <li>Leave notifications on for the messaging app itself. Without them there is nothing to start the shortcut.</li>
+    </ul>
+  </details>
+  <details>
+    <summary>On iOS 26 or earlier</summary>
+    <p>Only Messages can open Quick Reply by itself. In Shortcuts, tap Automation, then +, then Message. Set Message Contains to a single space, choose Run Immediately and turn Notify When Run off. Tap Next and add Launch Watch App on Watch. For other apps, open Quick Reply on the watch yourself.</p>
+  </details>
 </section>
 <script>
   var $ = function (id) { return document.getElementById(id); };

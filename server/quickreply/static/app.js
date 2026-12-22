@@ -200,6 +200,38 @@ function accountStatus(a) {
 const modelReady = () => state.servers.some((s) => s.up && s.models.includes(state.model));
 const paired = () => state.phone_seen && state.now - state.phone_seen < 86400;
 
+// The iPhone's part. config.html has the same steps, for the Pebble app.
+function opening() {
+  const steps = (...items) => el('ol.steps', null, items.map((parts) => el('li', null, [parts].flat().map((p, i) => (i % 2 ? el('b', null, p) : p)))));
+  const part = (title, list) => [el('h3', null, title), list];
+  const more = (title, ...body) => el('details', null, el('summary', null, title), ...body);
+  return card('activity', 'Open it when a message arrives', 'A shortcut on your iPhone opens Quick Reply on the watch. It needs iOS 27, and takes about three minutes.', null,
+    part('Make the shortcut', steps(
+      ['Install Quick Reply on the watch and open it once. Then open Apple’s ', 'Shortcuts', ' app on the iPhone.'],
+      ['Tap ', '+', '. If it asks what the shortcut should do, tap ', 'Edit', ' at the top right.'],
+      ['In the list of actions, tap ', 'Automation', ', then ', 'Notification', '.'],
+      ['Tap ', 'App', ' and choose your messaging apps, such as WhatsApp, Messenger and Messages. If it only takes one, make a shortcut for each.'],
+      ['Tap the search bar at the bottom, search for ', 'Launch Watch App', ' and add ', 'Launch Watch App on Watch', ', from Pebble.'],
+      ['Tap ', 'Watch App', ' in that action and choose ', 'Quick Reply', '.'])),
+    part('Make it run silently', steps(
+      ['Tap the small arrow ', '›', ' beside “When I receive a notification”.'],
+      ['Turn ', 'Automation', ' on.'],
+      ['Turn ', 'Notify', ' off. This stops the banner each time the shortcut runs.'],
+      ['If you see ', 'Confirm Before Run', ', turn it off too, or the iPhone asks you every time.'],
+      ['Tap ', 'ⓘ', ', then ', 'Privacy', ', and turn on ', 'Allow Running When Locked', '.'])),
+    part('Try it', steps(
+      ['Tap ', '▶', '. Quick Reply should open on the watch. If the iPhone asks for permission, choose ', 'Always Allow', '.'],
+      ['Tap back. It saves by itself.'],
+      ['In the Pebble app, open ', 'Notifications', ' and mute the same messaging apps, so each message shows once. They still alert you on the iPhone.'],
+      ['Lock the iPhone and have someone message you.'])),
+    more('Still getting a banner, or nothing opens?', el('ul', null,
+      el('li', null, 'A banner on every message: open the shortcut, tap › beside the trigger and check that Notify is off. Each shortcut has its own switch.'),
+      el('li', null, 'Nothing opens: check that Automation is on in the same place, and that the messaging app is allowed to send notifications in the iPhone’s Settings.'),
+      el('li', null, 'Works unlocked only: check Allow Running When Locked.'),
+      el('li', null, 'Leave notifications on for the messaging app itself. Without them there is nothing to start the shortcut.'))),
+    more('On iOS 26 or earlier', el('p', null, 'Only Messages can open Quick Reply by itself. In Shortcuts, tap Automation, then +, then Message. Set Message Contains to a single space, choose Run Immediately and turn Notify When Run off. Tap Next and add Launch Watch App on Watch. For other apps, open Quick Reply on the watch yourself.')));
+}
+
 const pages = {
   overview() {
     const a = state.accounts, on = Object.values(a).filter((x) => x.on), broken = on.filter((x) => !x.ok);
@@ -251,9 +283,7 @@ const pages = {
           box, error),
         card('settings', 'Lost a phone?', 'Make a new code to lock it out. You’ll need to pair again.', null,
           el('.row', null, action('Make a new code…', '', () => { renew.hidden = false; pass.input.focus(); })), renew)),
-      card('activity', 'Open it when a message arrives', 'An automation on the iPhone opens Quick Reply on the watch.', null,
-        el('ol.steps', null, el('li', null, 'In Apple’s Shortcuts app, add an automation for notifications from your messaging app.'), el('li', null, 'Set it to run immediately.'),
-          el('li', null, 'Add Pebble’s ', el('b', null, 'Launch Watch App on Watch'), ' action and choose Quick Reply.'), el('li', null, 'Mute that messaging app in Pebble’s notification settings, so each message shows once.'))),
+      opening(),
     ];
   },
 

@@ -72,9 +72,17 @@ Developer Connection is only for installing. Turn it off afterwards.
 **3. Pair.** Copy the pairing code from the page's **Phone** section into Quick Reply's settings in the
 Pebble app.
 
-**4. Open it when a message arrives.** In Apple's Shortcuts app, add an automation for notifications
-from your messaging app, set to run immediately, with Pebble's **Launch Watch App on Watch** action and
-Quick Reply. Then mute that messaging app in Pebble's notification settings, so each message shows once.
+**4. Open it when a message arrives.** This needs iOS 27. In Apple's Shortcuts app:
+
+1. Tap **+**, then **Edit** if it asks what the shortcut should do.
+2. Tap **Automation**, then **Notification**, and choose your messaging apps under **App**.
+3. Search for **Launch Watch App on Watch**, add it and choose **Quick Reply**.
+4. Tap **›** beside the trigger. Turn **Automation** on and **Notify** off, so no banner shows when it runs.
+5. Tap **ⓘ**, then **Privacy**, and turn on **Allow Running When Locked**.
+6. Tap **▶** once and choose **Always Allow** if asked.
+
+Then mute those messaging apps under **Notifications** in the Pebble app, so each message shows once. The
+management page and Quick Reply's settings have the full steps, with help for when it doesn't work.
 
 **5. Connect your accounts** under **Accounts**. Each is tested before it's saved.
 
