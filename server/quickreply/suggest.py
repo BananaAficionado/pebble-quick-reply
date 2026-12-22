@@ -241,6 +241,11 @@ def short_prompt(waiting, thread_name, facts=""):
     return "%s%s\n\nThree replies from Me:" % (chat, "\n\nMe knows: " + facts if facts else "")
 
 
+def instructions(about, slots, examples):
+    return (WRITE % (about, "\n".join("%s: %s" % s for s in slots.items())),
+            [t for message, answer in examples for t in ("New message: " + message, json.dumps(answer))])
+
+
 class Ollama:
     """Tries each server in turn, so a fast machine that is sometimes off can go first."""
 
@@ -273,6 +278,16 @@ class Ollama:
                     break
                 except (OSError, ValueError, KeyError):
                     continue
+        # The kinds that facts can come with. Reading these the first time is most of the wait.
+        for kind in ("known", "forecast", "yes_no") if self._tuned and self._facts_model else ():
+            for url in self._urls:
+                try:
+                    self._ask(url, *instructions(*KINDS[kind]), {"type": "object"}, 0, 1)
+                except ValueError:
+                    pass  # One word of an answer isn't an answer. It has been read, though.
+                except (OSError, KeyError):
+                    continue
+                break
 
     def _post(self, url, body):
         request = urllib.request.Request(url + "/api/chat", data=body.encode(), headers={"Content-Type": "application/json"})
@@ -338,8 +353,7 @@ class Ollama:
                         return replies
                     continue
                 about, slots, examples = KINDS[known and known.kind or kind]
-                system = WRITE % (about, "\n".join("%s: %s" % s for s in slots.items()))
-                turns = [t for message, answer in examples for t in ("New message: " + message, json.dumps(answer))]
+                system, turns = instructions(about, slots, examples)
                 drafts = self._ask(url, system, turns + [shown + ("\nWhat Me knows: %s Fit the replies to this, briefly." % facts if facts else "")
                                    + "\n(Reply in the language of the new message.)"], object_of({k: {"type": "string"} for k in slots}), 0.4, 160)
                 if known:
