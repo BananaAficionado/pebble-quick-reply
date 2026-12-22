@@ -24,23 +24,38 @@ class Service:
         self._answered = set()  # A sent email isn't in the inbox, so Gmail can't tell us.
         self._readers = ThreadPoolExecutor(8)
         self._model = ThreadPoolExecutor(1)
+        self._stopped = threading.Event()
+        self.errors = {}  # What is wrong with each connector that isn't answering.
+
+    @property
+    def names(self):
+        return list(self._connectors)
+
+    def stop(self):
+        """For when another takes over. Lets what is under way finish."""
+        self._stopped.set()
+        self._readers.shutdown(wait=False)
+        self._model.shutdown(wait=False)
 
     def threads(self, max_age=10):
         with self._lock:
             fresh = time.monotonic() - self._listed_at < max_age and self._listed_at
         if not fresh:
             jobs = {name: self._readers.submit(c.threads) for name, c in self._connectors.items()}
-            found, offline = {}, []
+            found, offline, errors = {}, [], {}
             for name, job in jobs.items():
                 try:
                     found.update((t.id, t) for t in job.result(timeout=20))
-                except (Offline, Uncertain, FutureTimeout):
+                except (Offline, Uncertain, FutureTimeout) as e:
                     offline.append(name)
+                    errors[name] = str(e) or "took too long to answer"
                 except Exception as e:  # One broken connector must not hide the others.
                     print("%s: %s while listing" % (name, type(e).__name__), flush=True)
                     offline.append(name)
+                    errors[name] = "an unexpected answer (%s)" % type(e).__name__
             with self._lock:
                 self._known, self._offline, self._listed_at = found, offline, time.monotonic()
+                self.errors = errors
         with self._lock:
             return sorted(self._known.values(), key=lambda t: -t.ts), list(self._offline)
 
@@ -65,6 +80,15 @@ class Service:
                 c.opened()
                 with self._lock:
                     self._listed_at = 0
+
+    def arrive(self):
+        """Brings the next made-up message, if there are any."""
+        demo = self._connectors.get("demo")
+        if demo:
+            demo.arrive()
+            with self._lock:
+                self._listed_at = 0
+        return bool(demo)
 
     def newest(self, seen, wait=0, fresh_seconds=600):
         """The latest incoming message not in `seen`, waiting up to `wait` seconds for one.
@@ -141,7 +165,7 @@ class Service:
 
     def poll_forever(self):
         """Drafts suggestions as messages arrive, so they are ready when the watch asks."""
-        while True:
+        while not self._stopped.is_set():
             try:
                 threads, _ = self.threads(max_age=0)
                 for t in [t for t in threads if time.time() - t.ts < 3600][:3]:
@@ -149,4 +173,4 @@ class Service:
                         self._job(t)
             except Exception as e:
                 print("poll: %s" % type(e).__name__, flush=True)
-            time.sleep(self._poll_seconds)
+            self._stopped.wait(self._poll_seconds)

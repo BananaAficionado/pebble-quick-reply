@@ -2,8 +2,11 @@
 #include "touch.h"
 
 // Laid out like the watch's own notifications: a coloured top with an icon, then who and what.
-#define BANNER 74
-#define SIDE 34
+#define BANNER FIT(74, 56, 42)
+#define SIDE FIT(34, 12, 8)
+// Keeps the words clear of the arrow.
+#define RIGHT FIT(34, 22, 20)
+#define NAME_HEIGHT FIT(34, 34, 28)
 #define TIMEOUT_MS (3 * 60 * 1000)
 
 static Window *s_window;
@@ -63,12 +66,12 @@ static void add_waiting(const char *data, bool on_top) {
   s_waiting_count++;
 }
 
-static GFont name_font(void) { return fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD); }
-static GFont body_font(void) { return fonts_get_system_font(FONT_KEY_GOTHIC_24); }
+static GFont name_font(void) { return fonts_get_system_font(FONT_NAME); }
+static GFont body_font(void) { return fonts_get_system_font(FONT_BODY); }
 
 static int text_height(const char *text, GFont font, int width) {
   return graphics_text_layout_get_content_size(text, font, GRect(0, 0, width, 2000),
-                                               GTextOverflowModeWordWrap, GTextAlignmentCenter).h;
+                                               GTextOverflowModeWordWrap, TEXT_ALIGN).h;
 }
 
 static void draw_icon(GContext *ctx, GPoint c, bool mail, GColor behind) {
@@ -105,7 +108,7 @@ static void draw_flood(GContext *ctx, int width, int height, int bulge, GColor c
 static void draw_content(Layer *layer, GContext *ctx) {
   GRect b = layer_get_bounds(layer);
   int screen = layer_get_bounds(window_get_root_layer(s_window)).size.h;
-  int width = b.size.w - 2 * SIDE;
+  int width = b.size.w - SIDE - RIGHT;
   bool loaded = s_message.count > 0;
   const char **m = s_message.cell[0];
   GColor color = loaded ? service_color(m[1]) : ACCENT;
@@ -114,15 +117,15 @@ static void draw_content(Layer *layer, GContext *ctx) {
     // The words ride up behind the edge of the colour.
     int y = BANNER + 2 + fx_mix(150, 0, s_open);
     graphics_context_set_text_color(ctx, GColorBlack);
-    graphics_draw_text(ctx, m[2], name_font(), GRect(SIDE - 10, y, width + 20, 34),
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-    y += 34 + fx_mix(60, 0, s_open);
+    graphics_draw_text(ctx, m[2], name_font(), GRect(SIDE - FIT(10, 0, 0), y, width + FIT(20, 0, 0), NAME_HEIGHT),
+                       GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
+    y += NAME_HEIGHT + fx_mix(60, 0, s_open);
     int h = s_body_height;
     graphics_draw_text(ctx, m[3], body_font(), GRect(SIDE, y, width, h + 8), GTextOverflowModeWordWrap,
-                       GTextAlignmentCenter, NULL);
+                       TEXT_ALIGN, NULL);
     graphics_context_set_text_color(ctx, GColorDarkGray);
-    graphics_draw_text(ctx, m[4], fonts_get_system_font(FONT_KEY_GOTHIC_18), GRect(SIDE, y + h + 8, width, 22),
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+    graphics_draw_text(ctx, m[4], fonts_get_system_font(FONT_SMALL), GRect(SIDE, y + h + 8, width, 22),
+                       GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
   }
 
   int height = fx_mix(screen, BANNER, s_open);
@@ -132,7 +135,7 @@ static void draw_content(Layer *layer, GContext *ctx) {
     graphics_fill_circle(ctx, GPoint(b.size.w / 2, screen / 2), fx_mix(0, screen * 3 / 4, s_error_in));
     if (s_error_in < 500) return;
     graphics_context_set_text_color(ctx, GColorWhite);
-    graphics_draw_text(ctx, s_error, body_font(), GRect(SIDE, 80, width, 120), GTextOverflowModeWordWrap,
+    graphics_draw_text(ctx, s_error, body_font(), GRect(EDGE, screen * 3 / 10, b.size.w - 2 * EDGE, screen / 2), GTextOverflowModeWordWrap,
                        GTextAlignmentCenter, NULL);
     return;
   }
@@ -180,8 +183,8 @@ static void reveal(const char *data) {
   if (g_chat.can_reply) comm_request("suggest", g_chat.id, NULL);
 
   GRect bounds = layer_get_bounds(window_get_root_layer(s_window));
-  s_body_height = text_height(m[3], body_font(), bounds.size.w - 2 * SIDE);
-  int height = BANNER + 36 + s_body_height + 80;
+  s_body_height = text_height(m[3], body_font(), bounds.size.w - SIDE - RIGHT);
+  int height = BANNER + 2 + NAME_HEIGHT + s_body_height + FIT(80, 40, 36);
   if (height < bounds.size.h) height = bounds.size.h;
   layer_set_frame(s_content, GRect(0, 0, bounds.size.w, height));
   scroll_layer_set_content_size(s_scroll, GSize(bounds.size.w, height));

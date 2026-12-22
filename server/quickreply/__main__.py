@@ -4,36 +4,16 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import context
+from . import admin
+from .host import Host
 from .model import Offline, Uncertain
-from .secure import Channel, Rejected
-from .service import Service
-from .suggest import Ollama
-
-DEFAULT_CANNED = "Yes|No|OK, thanks!|On my way|Can't talk now, I'll reply later|Call you soon"
+from .secure import Rejected
+from .settings import Settings
 
 
-def build(env):
-    connectors = []
-    if env.get("QR_DEMO") == "1":
-        from .demo import Demo
-        demo = Demo()
-        connectors.append(demo)
-        # kill -USR1 brings the next made-up message.
-        signal.signal(signal.SIGUSR1, lambda *_: threading.Thread(target=demo.arrive).start())
-    if env.get("GMAIL_ADDRESS"):
-        from .gmail import Gmail
-        connectors.append(Gmail(env["GMAIL_ADDRESS"], env["GMAIL_APP_PASSWORD"]))
-    if env.get("BLUEBUBBLES_URL"):
-        from .imessage import IMessage
-        connectors.append(IMessage(env["BLUEBUBBLES_URL"], env["BLUEBUBBLES_PASSWORD"]))
-    if not connectors:
-        sys.exit("No services set up: see .env.example")
-    model = env.get("OLLAMA_MODEL")
-    urls = [u.strip() for u in env.get("OLLAMA_URLS", "").split(",") if u.strip()]
-    return Service(connectors, Ollama(urls, model, context=context.build(env)) if model and urls else None,
-                   [c.strip() for c in env.get("QR_CANNED", DEFAULT_CANNED).split("|") if c.strip()],
-                   int(env.get("QR_POLL_SECONDS", "60")))
+REFUSED = {"unreadable": "Refused a phone with the wrong pairing code",
+           "too old": "Refused an old request. Is the phone's clock right?",
+           "repeated": "Refused a repeated request"}
 
 
 def run(service, request):
@@ -79,7 +59,7 @@ def row(t):
             "ts": t.ts, "unread": t.unread, "canReply": t.can_reply}
 
 
-def handler(service, channel):
+def handler(host):
     class Handler(BaseHTTPRequestHandler):
         timeout = 60
 
@@ -105,34 +85,37 @@ def handler(service, channel):
             if self.path != "/v2" or not 0 < length <= 40000:
                 return self._answer(400)
             try:
+                channel = host.channel
                 request, nonce = channel.open(self.rfile.read(length).decode("ascii", "replace"))
-            except Rejected:
+            except Rejected as e:
+                host.note(REFUSED[str(e)], bad=True)
                 return self._answer(403)
-            status, body = run(service, request)
+            host.phone_asked()
+            status, body = run(host.service, request)
+            if request.get("op") == "reply" and status == 200:
+                sent = body["status"] == "sent"
+                host.replies += sent
+                host.note("Sent a reply" if sent else "A reply %s" % (
+                    "wasn't sent" if body["status"] == "failed" else "may not have been sent"), bad=not sent)
             self._answer(200, channel.seal(nonce, status, body).encode())
 
     return Handler
 
 
-def load(path):
-    for line in open(path):
-        name, equals, value = line.strip().partition("=")
-        if equals and not name.startswith("#"):
-            os.environ.setdefault(name, value)
-
-
 def main():
-    if len(sys.argv) > 1:
-        load(sys.argv[1])
+    settings = Settings(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("QR_SETTINGS"), os.environ)
+    env = settings.all()
     try:
-        channel = Channel(os.environ.get("QR_KEY", "").strip().lower())
+        host = Host(settings)
     except ValueError as e:
-        sys.exit("QR_KEY: %s" % e)
-    service = build(os.environ)
-    threading.Thread(target=service.poll_forever, daemon=True).start()
-    address = (os.environ.get("QR_HOST", "0.0.0.0"), int(os.environ.get("QR_PORT", "8787")))
-    print("quick-reply on %s:%d" % address, flush=True)
-    ThreadingHTTPServer(address, handler(service, channel)).serve_forever()
+        sys.exit("Can't start: %s" % e)
+    # kill -USR1 brings the next made-up message.
+    signal.signal(signal.SIGUSR1, lambda *_: threading.Thread(target=host.service.arrive).start())
+    phone = (env.get("QR_HOST") or "0.0.0.0", int(env.get("QR_PORT") or 8787))
+    page = (env.get("QR_ADMIN_HOST") or "127.0.0.1", int(env.get("QR_ADMIN_PORT") or 8788))
+    threading.Thread(target=ThreadingHTTPServer(page, admin.handler(host)).serve_forever, daemon=True).start()
+    print("Quick Reply: phone on %s:%d, management page on %s:%d" % (phone + page), flush=True)
+    ThreadingHTTPServer(phone, handler(host)).serve_forever()
 
 
 if __name__ == "__main__":

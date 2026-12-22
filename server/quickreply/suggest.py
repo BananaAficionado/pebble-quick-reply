@@ -186,11 +186,14 @@ class Ollama:
         with urllib.request.urlopen(request, timeout=self._timeout) as response:
             return json.loads(json.load(response)["message"]["content"])
 
-    def __call__(self, thread_name, messages):
+    def __call__(self, thread_name, messages, why=None):
+        """Up to three replies. `why` is filled with what they were based on."""
+        why = {} if why is None else why
         if not messages:
             return []
         last = messages[-1]
         if SECRETS.search(last.text):
+            why["kind"] = "secret"
             return []  # Most likely a scam or a login code: nothing to help along.
         kind = kind_of(last.text)
         chat = "\n".join("%s: %s" % ("Me" if m.me else (m.who or thread_name), m.text[:400]) for m in messages[-5:-1])
@@ -208,6 +211,8 @@ class Ollama:
                 known = self._context.about(last.text, kind) if self._context else None
                 about, slots, examples = KINDS[known and known.kind or kind]
                 facts = " ".join(known.facts) if known else ""
+                why.update(kind=known and known.kind or kind, facts=list(known.facts) if known else [],
+                           plans=bool(known and (known.first or known.fixed)))
                 system = WRITE % (about, "\n".join("%s: %s" % s for s in slots.items()))
                 turns = [t for message, answer in examples for t in ("New message: " + message, json.dumps(answer))]
                 drafts = self._ask(url, system, turns + [shown + ("\nWhat Me knows: %s Fit the replies to this, briefly." % facts if facts else "")

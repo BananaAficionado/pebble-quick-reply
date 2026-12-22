@@ -1,10 +1,11 @@
 #include "ui.h"
 #include "touch.h"
 
-#define TOP 62
-#define BOTTOM 60
-#define SIDE 24
-#define BUBBLE_MAX 176
+#define BAR FIT(48, 36, 30)
+#define TOP (BAR + FIT(14, 8, 6))
+#define BOTTOM FIT(60, 8, 6)
+#define SIDE FIT(24, 6, 4)
+#define BUBBLE_MAX FIT(176, 160, 118)
 #define PAD_X 10
 #define GAP 6
 
@@ -16,8 +17,8 @@ static Table s_messages;
 static GRect s_bubble[MAX_ROWS];
 static bool s_label[MAX_ROWS];
 
-static GFont text_font(void) { return fonts_get_system_font(FONT_KEY_GOTHIC_24); }
-static GFont label_font(void) { return fonts_get_system_font(FONT_KEY_GOTHIC_18); }
+static GFont text_font(void) { return fonts_get_system_font(FONT_BODY); }
+static GFont label_font(void) { return fonts_get_system_font(FONT_SMALL); }
 static bool is_me(int i) { return s_messages.cell[i][0][0] == '1'; }
 
 static void lay_out(void) {
@@ -50,7 +51,7 @@ static void draw_content(Layer *layer, GContext *ctx) {
     if (s_label[i]) {
       graphics_context_set_text_color(ctx, GColorDarkGray);
       graphics_draw_text(ctx, s_messages.cell[i][1], label_font(),
-                         GRect(b.origin.x + PAD_X, b.origin.y - 22, 150, 20),
+                         GRect(b.origin.x + PAD_X, b.origin.y - 22, BUBBLE_MAX - 2 * PAD_X, 20),
                          GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
     }
     graphics_context_set_fill_color(ctx, is_me(i) ? ACCENT : GColorLightGray);
@@ -67,8 +68,8 @@ static void draw_top(Layer *layer, GContext *ctx) {
   graphics_context_set_fill_color(ctx, GColorWhite);
   graphics_fill_rect(ctx, b, 0, GCornerNone);
   graphics_context_set_text_color(ctx, GColorBlack);
-  graphics_draw_text(ctx, g_chat.name, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                     GRect(60, 12, b.size.w - 120, 30), GTextOverflowModeTrailingEllipsis,
+  graphics_draw_text(ctx, g_chat.name, fonts_get_system_font(FONT_BODY_BOLD),
+                     GRect(FIT(60, 8, 6), FIT(12, 1, 2), b.size.w - 2 * FIT(60, 8, 6), 30), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, NULL);
   graphics_context_set_stroke_color(ctx, GColorLightGray);
   graphics_draw_line(ctx, GPoint(0, b.size.h - 1), GPoint(b.size.w, b.size.h - 1));
@@ -131,15 +132,15 @@ static void load(Window *window) {
   layer_set_update_proc(s_content, draw_content);
   scroll_layer_add_child(s_scroll, s_content);
   layer_add_child(root, scroll_layer_get_layer(s_scroll));
-  s_top = layer_create(GRect(0, 0, bounds.size.w, 48));
+  s_top = layer_create(GRect(0, 0, bounds.size.w, BAR));
   layer_set_update_proc(s_top, draw_top);
   layer_add_child(root, s_top);
   s_hint = layer_create(HINT_FRAME(bounds));
   layer_set_update_proc(s_hint, draw_select_hint);
   layer_set_hidden(s_hint, true);
   layer_add_child(root, s_hint);
-  s_status = text_layer_create(GRect(30, 90, bounds.size.w - 60, 110));
-  text_layer_set_font(s_status, fonts_get_system_font(FONT_KEY_GOTHIC_24));
+  s_status = text_layer_create(GRect(EDGE, bounds.size.h / 3, bounds.size.w - 2 * EDGE, bounds.size.h / 2));
+  text_layer_set_font(s_status, fonts_get_system_font(FONT_BODY));
   text_layer_set_text_alignment(s_status, GTextAlignmentCenter);
   text_layer_set_background_color(s_status, GColorClear);
   text_layer_set_text(s_status, "Loading...");

@@ -1,5 +1,7 @@
 #include "touch.h"
 
+#ifdef PBL_TOUCH
+
 #define TAP_MS 400
 #define TAP_SLOP 10
 #define SETTLED_MS 150
@@ -46,3 +48,9 @@ void taps_start(void (*on_tap)(GPoint at)) {
 }
 
 void taps_stop(void) { touch_service_unsubscribe(); }
+
+#else  // Buttons do everything.
+void taps_scrolled(ScrollLayer *scroll, void *context) {}
+void taps_start(void (*on_tap)(GPoint at)) {}
+void taps_stop(void) {}
+#endif

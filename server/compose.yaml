@@ -1,13 +1,15 @@
-# Quick Reply and the model that suggests replies. Run ./setup.sh first, then: docker compose up -d
-# Nothing here needs backing up except .env. To move it, copy this folder to the new host.
+# Quick Reply and the model that suggests replies. Use ./quick-reply rather than this
+# directly. The data folder and .env hold everything: copy this folder to move to another computer.
 services:
   quick-reply:
     build: .
     restart: unless-stopped
     env_file: .env
+    user: ${QR_USER:?run ./quick-reply setup}
     # Never forward this port on your router; use Tailscale. To answer on one address only, set
     # QR_PUBLISH=100.x.y.z:8787
-    ports: ["${QR_PUBLISH:-8787}:8787"]
+    ports: ["${QR_PUBLISH:-8787}:8787", "${QR_ADMIN:-127.0.0.1:8788}:8788"]
+    volumes: ["./data:/data"]
     mem_limit: 256m
     read_only: true
     tmpfs: [/tmp]

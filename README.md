@@ -2,16 +2,21 @@
 
 # Quick Reply for Pebble
 
-**Answer iPhone messages from a Pebble Round 2.** A message opens on the watch like a normal
+**Answer iPhone messages from a Pebble Time, Time 2 or Round 2.** A message opens on the watch like a normal
 notification. Pick a suggested reply or dictate one, and it's sent.
 
 ![A message, its suggested replies, the send screen and the inbox](docs/screens.png)
+
+![The same on a Pebble Time and a Time 2](docs/time.png)
 
 - **Replies that fit.** A small AI model on your own server suggests three. It uses your calendar and
   the weather only when the message is about them.
 - **Dictation.** Uses the watch's own, with the speech setting you chose in the Pebble app.
 - **Private.** Everything between phone and server is encrypted, and messages are never stored.
-- **Touch and buttons.** Scroll, tap and swipe, or never touch the screen.
+- **Touch and buttons.** Scroll, tap and swipe on the Time 2 and Round 2, or use the buttons on any of them.
+- **Easy to run.** One command sets it up, and a page in your browser does the rest.
+
+![The management page](docs/page.jpg)
 
 > [!IMPORTANT]
 > **This is for iPhone only. On Android you don't need it.** Android lets the Pebble app use the Reply
@@ -35,7 +40,7 @@ at **Set up messaging** in the Pebble app first: it may be all you need.
 
 You need:
 
-- a Pebble Round 2 and an iPhone with the Pebble app
+- a Pebble Time, Time 2 or Round 2, and an iPhone with the Pebble app
 - a computer that stays on, with [Docker](https://docs.docker.com/get-docker/) or Python 3.11 or later
 - [Tailscale](https://tailscale.com) on that computer and on the iPhone
 
@@ -43,12 +48,16 @@ You need:
 
 ```sh
 cd server
-./setup.sh              # makes the settings file and prints a pairing code
-docker compose up -d    # or ./run.sh without Docker
+./quick-reply setup
+./quick-reply start     # or ./quick-reply run, without Docker
 ```
 
-Without Docker, install [Ollama](https://ollama.com) yourself, run `ollama pull qwen3:1.7b`, and set
-`OLLAMA_URLS=http://127.0.0.1:11434` in `server/.env`.
+It prints a link to the management page, where you choose a password. The page answers on the server
+itself only. To open it from your phone or another computer, set `QR_ADMIN` in `.env` to the server's
+Tailscale address first, as explained there.
+
+Without Docker, install [Ollama](https://ollama.com) yourself and enter `http://127.0.0.1:11434` under
+**Suggestions**.
 
 **2. Install the watch app.** With the [Pebble SDK](https://developer.repebble.com) and Developer
 Connection on in the Pebble app:
@@ -59,29 +68,36 @@ pebble build && pebble install --phone IPHONE_ADDRESS
 
 Developer Connection is only for installing. Turn it off afterwards.
 
-**3. Pair.** Open Quick Reply's settings in the Pebble app and paste the pairing code.
+**3. Pair.** Copy the pairing code from the page's **Phone** section into Quick Reply's settings in the
+Pebble app.
 
 **4. Open it when a message arrives.** In Apple's Shortcuts app, add an automation for notifications
 from your messaging app, set to run immediately, with Pebble's **Launch Watch App on Watch** action and
 Quick Reply. Then mute that messaging app in Pebble's notification settings, so each message shows once.
 
-**5. Connect real accounts.** Fill them in in `server/.env`, remove `QR_DEMO=1`, and start the server
-again. Each setting is explained there.
+**5. Connect your accounts** under **Accounts**. Each is tested before it's saved.
 
 ## Look after the server
 
-| To | Do |
+The management page shows whether everything is connected and lets you change it all: accounts, the AI
+model, calendars, weather, quick replies, the pairing code. Changes take effect straight away.
+
+The command line does the rest:
+
+| Command | Does |
 |---|---|
-| Update | Replace the files, keep `.env`, then `docker compose up -d --build` |
-| Move to another computer | Copy the folder with `.env`, run `./setup.sh NEW_ADDRESS`, start it, pair again |
-| Back up | Keep `.env` somewhere safe. There is no other data |
-| Lock out a lost phone | `./setup.sh --new-key`, restart, pair again |
-| Use an Ollama you already run | Empty `COMPOSE_PROFILES` in `.env` and set `OLLAMA_URLS` |
+| `./quick-reply status` | Says whether it's running and answering |
+| `./quick-reply logs` | Shows what it prints |
+| `./quick-reply update` | Rebuilds, after you replace the program's files |
+| `./quick-reply pair` | Prints the pairing code |
+| `./quick-reply new-key` | Locks out every paired phone, such as a lost one |
+| `./quick-reply reset-password` | Lets you choose a new password for the page |
 
-It has no web page of its own. A Docker manager such as [Dockge](https://github.com/louislam/dockge)
-can start, stop and update it, and edit its settings.
+**To move it**, stop it, copy the `server` folder to the new computer, and run
+`./quick-reply setup NEW_ADDRESS` and `./quick-reply start` there. Then pair again. **To back it up**, keep
+a copy of the `data` folder and `.env` somewhere safe.
 
-Never forward its port on your router.
+Never forward its ports on your router.
 
 ## Who can read the messages
 
@@ -89,12 +105,14 @@ Never forward its port on your router.
 |---|---|
 | Watch to phone | Bluetooth's encrypted pairing |
 | Phone to server | Sealed with a key only the two hold, inside Tailscale's own encryption |
+| Browser to management page | A password, inside Tailscale's encryption or on the server itself |
 | Server to AI model | Stays on your computers. Models that Ollama runs in its cloud are refused |
 
 - The seal holds even with Tailscale off. A network in between sees only when messages pass and roughly
   how big they are. The server rejects anything altered, repeated or more than two minutes old.
 - The watch app asks for the `LocalNetwork` permission only, so the phone won't let it contact the wider
   internet. That covers Tailscale addresses (100.64.0.0/10), but not Tailscale names.
+- The management page never shows a message, and never gives back a password you've saved.
 - Asked if you're free, a suggestion says busy or free, never what the plans are.
 - The weather comes from [Open-Meteo](https://open-meteo.com), which gets your position rounded to
   about 10 km. It is off until you set one.
@@ -106,12 +124,12 @@ Never forward its port on your router.
 ```
 src/c/      the watch app
 src/pkjs/   its part on the phone
-server/     the server, in Python
+server/     the server, in Python, and its management page
 ```
 
 ```sh
 pebble build && pebble install --emulator gabbro
-cd server && ./setup.sh && ./run.sh
+cd server && ./quick-reply setup && ./quick-reply run
 .venv/bin/python -m unittest test_server      # in server/
 node tests/phone.js "ADDRESS:8787#KEY"        # the phone's code against a running demo server
 ```
@@ -122,6 +140,7 @@ node tests/phone.js "ADDRESS:8787#KEY"        # the phone's code against a runni
 - **Suggestions.** `suggest.py` sorts each message into a kind (yes or no, a choice, bad news...) and
   asks for three replies that suit it. `context.py` decides whether the calendar or weather matters. That
   is code, not the model, so unrelated messages never see either.
+- **Screens.** Sizes for each watch are in `sizes.h` and at the top of each file, as `FIT(round, large, small)`.
 - **Touch.** Scrolling and swipes are the system's; `touch.c` adds the taps it leaves out.
 - **Animations.** Raise `FX_SLOW` in `fx.h` to watch them frame by frame.
 

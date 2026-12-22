@@ -1,6 +1,7 @@
 #pragma once
 #include "comm.h"
 #include "fx.h"
+#include "sizes.h"
 
 #define ACCENT GColorCobaltBlue
 #define ERROR_RED GColorDarkCandyAppleRed
@@ -32,7 +33,8 @@ void chat_window_messages(const char *data, const char *error);
 void reply_window_push(void);
 void reply_window_update(void);
 
-void confirm_window_push(const char *text);
+// `from_y` is the middle of the menu row the words are leaving.
+void confirm_window_push(const char *text, int from_y);
 void confirm_window_result(uint32_t seq, const char *error);
 
 void inbox_refresh(void);

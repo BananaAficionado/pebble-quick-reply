@@ -1,6 +1,11 @@
 #include "ui.h"
 #include "touch.h"
 
+#define ROW FIT(66, 60, 46)
+#define BUTTON_HEIGHT FIT(34, 34, 28)
+#define BUTTON_Y(screen) FIT(202, (screen) - 44, (screen) - 34)
+#define TITLE_Y FIT(22, 6, 3)
+
 static Window *s_menu_window;
 static MenuLayer *s_menu;
 static DictationSession *s_dictation;
@@ -14,6 +19,7 @@ static AppTimer *s_close_timer;
 static enum { ASKING, SENDING, FLYING, SENT, FAILED } s_state;
 
 static Fx s_fx;
+static int s_from_y;  // The middle of the row the words came from.
 static int s_grow;    // The menu's highlight stretching to fill the screen.
 static int s_bubble;  // The words gathering into a bubble.
 static int s_fly;     // The bubble leaving.
@@ -49,7 +55,7 @@ static const char *row_text(int row) {
   return g_canned.cell[row - suggestions - 1][0];
 }
 
-static int16_t row_height(MenuLayer *menu, MenuIndex *index, void *context) { return 66; }
+static int16_t row_height(MenuLayer *menu, MenuIndex *index, void *context) { return ROW; }
 
 static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *context) {
   GRect b = layer_get_bounds(cell);
@@ -60,26 +66,31 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
   const char *text = row_text(index->row);
   bool dictate = index->row == suggestion_rows();
   bool suggestion = index->row < suggestion_rows();
-  GFont font = fonts_get_system_font(dictate || suggestion ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_24);
+  GFont font = fonts_get_system_font(dictate || suggestion ? FONT_BODY_BOLD : FONT_BODY);
   if (!menu_cell_layer_is_highlighted(cell)) {
     graphics_context_set_text_color(ctx, suggestion ? ACCENT : GColorBlack);
   }
-  GRect box = GRect(26, 0, b.size.w - 52, 56);
+  GRect box = GRect(FIT(26, 10, 6), 0, b.size.w - 2 * FIT(26, 10, 6), ROW - FIT(10, 6, 6));
   GSize size = graphics_text_layout_get_content_size(text, font, box, GTextOverflowModeTrailingEllipsis,
                                                      GTextAlignmentCenter);
   box.origin.y = (b.size.h - size.h) / 2 - 4;
   graphics_draw_text(ctx, text, font, box, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 }
 
+static int selected_y(void) {
+  int top = scroll_layer_get_content_offset(menu_layer_get_scroll_layer(s_menu)).y;
+  return top + menu_layer_get_selected_index(s_menu).row * ROW + ROW / 2;
+}
+
 static void on_dictated(DictationSession *session, DictationSessionStatus status, char *text, void *context) {
-  if (status == DictationSessionStatusSuccess && text && text[0]) confirm_window_push(text);
+  if (status == DictationSessionStatusSuccess && text && text[0]) confirm_window_push(text, selected_y());
 }
 
 static void on_select(MenuLayer *menu, MenuIndex *index, void *context) {
   int suggestions = suggestion_rows();
   if (index->row < suggestions && g_suggesting) return;
   if (index->row != suggestions) {
-    confirm_window_push(row_text(index->row));
+    confirm_window_push(row_text(index->row), selected_y());
     return;
   }
   if (!s_dictation) {
@@ -133,8 +144,8 @@ static GRect s_box;
 
 // Finds the words' font and box, centred on the screen. Too slow to do for every frame.
 static void fit_text(GRect b) {
-  const char *const fonts[] = {FONT_KEY_GOTHIC_28_BOLD, FONT_KEY_GOTHIC_24, FONT_KEY_GOTHIC_18};
-  const int width = b.size.w - 72, most = 138;
+  const char *const fonts[] = {FONT_NAME, FONT_BODY, FONT_SMALL};
+  const int width = b.size.w - FIT(72, 44, 40), most = FIT(138, 124, 90);
   GFont font = NULL;
   GSize size = GSizeZero;
   for (int i = 0; i < 3; i++) {
@@ -152,12 +163,12 @@ static void draw_result(GContext *ctx, GRect b) {
   bool sent = s_state == SENT;
   GPoint middle = grect_center_point(&b);
   graphics_context_set_fill_color(ctx, sent ? GColorIslamicGreen : ERROR_RED);
-  graphics_fill_circle(ctx, middle, fx_mix(0, b.size.w * 6 / 10, s_result_in));
+  graphics_fill_circle(ctx, middle, fx_mix(0, FIT(b.size.w * 6 / 10, 154, 113), s_result_in));
   if (s_result_in < 350) return;
   int p = (s_result_in - 350) * 1000 / 650;
   int rise = fx_mix(26, 0, p);
   graphics_context_set_text_color(ctx, GColorWhite);
-  GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
+  GFont font = fonts_get_system_font(FONT_NAME);
   if (sent) {
     // The tick draws itself: a short stroke down, then the long one up.
     GPoint a = GPoint(middle.x - 24, middle.y - 18), c = GPoint(middle.x - 7, middle.y - 1),
@@ -167,25 +178,25 @@ static void draw_result(GContext *ctx, GRect b) {
     graphics_context_set_stroke_width(ctx, 7);
     graphics_draw_line(ctx, a, GPoint(fx_mix(a.x, c.x, first), fx_mix(a.y, c.y, first)));
     if (second) graphics_draw_line(ctx, c, GPoint(fx_mix(c.x, e.x, second), fx_mix(c.y, e.y, second)));
-    graphics_draw_text(ctx, s_result, font, GRect(34, middle.y + 14 + rise, b.size.w - 68, 34),
+    graphics_draw_text(ctx, s_result, font, GRect(EDGE, middle.y + 14 + rise, b.size.w - 2 * EDGE, 34),
                        GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
     return;
   }
-  GRect box = GRect(34, 0, b.size.w - 68, 140);
+  GRect box = GRect(EDGE, 0, b.size.w - 2 * EDGE, 140);
   GSize size = graphics_text_layout_get_content_size(s_result, font, box, GTextOverflowModeWordWrap,
                                                      GTextAlignmentCenter);
   box.origin.y = (b.size.h - size.h) / 2 - 5 + rise;
   graphics_draw_text(ctx, s_result, font, box, GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
 }
 
-static GRect send_button(GRect b) { return GRect(b.size.w / 2 - 46, 202, 92, 34); }
+static GRect send_button(GRect b) { return GRect(b.size.w / 2 - 46, BUTTON_Y(b.size.h), 92, BUTTON_HEIGHT); }
 
 static void draw_confirm(Layer *layer, GContext *ctx) {
   GRect b = layer_get_bounds(layer);
   // Starts as the menu's highlighted row, which is where the words already are.
-  int band = fx_mix(66, b.size.h, s_grow);
+  int band = fx_mix(ROW, b.size.h, s_grow), centre = fx_mix(s_from_y, b.size.h / 2, s_grow);
   graphics_context_set_fill_color(ctx, ACCENT);
-  graphics_fill_rect(ctx, GRect(0, (b.size.h - band) / 2, b.size.w, band), 0, GCornerNone);
+  graphics_fill_rect(ctx, GRect(0, centre - band / 2, b.size.w, band), 0, GCornerNone);
 
   int asides = fx_mix(70, 0, s_grow);
   if (s_state == ASKING || s_state == SENDING) {
@@ -194,21 +205,22 @@ static void draw_confirm(Layer *layer, GContext *ctx) {
     snprintf(title, sizeof(title), "To %s", g_chat.name);
     graphics_context_set_text_color(ctx, GColorWhite);
     graphics_draw_text(ctx, title, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
-                       GRect(60, 22 - asides, b.size.w - 120, 22), GTextOverflowModeTrailingEllipsis,
+                       GRect(FIT(60, 10, 6), TITLE_Y - asides, b.size.w - 2 * FIT(60, 10, 6), 22), GTextOverflowModeTrailingEllipsis,
                        GTextAlignmentCenter, NULL);
     GRect button = send_button(b);
     button.origin.y += asides + gone;
     graphics_context_set_fill_color(ctx, GColorWhite);
-    graphics_fill_rect(ctx, button, 17, GCornersAll);
+    graphics_fill_rect(ctx, button, BUTTON_HEIGHT / 2, GCornersAll);
     graphics_context_set_text_color(ctx, ACCENT);
     button.origin.y -= 1;
-    graphics_draw_text(ctx, "Send", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD), button,
+    graphics_draw_text(ctx, "Send", fonts_get_system_font(FONT_BODY_BOLD), button,
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
     draw_hint(ctx, b, GColorWhite, ACCENT, fx_mix(40, 0, s_grow) + gone);
   }
 
   if (s_state != SENT && s_state != FAILED) {
     GRect box = s_box;
+    box.origin.y += centre - b.size.h / 2;
     // Winds up by sinking a little, then shoots off the top, stretching as it speeds up.
     int up = 0, stretch = 0;
     if (s_fly > 0 && s_fly < 280) {
@@ -230,14 +242,14 @@ static void draw_confirm(Layer *layer, GContext *ctx) {
         graphics_context_set_stroke_color(ctx, GColorWhite);
         graphics_context_set_stroke_width(ctx, 3);
         for (int i = -2; i <= 2; i++) {
-          int x = b.size.w / 2 + i * 34, top = bubble.origin.y + bubble.size.h + 14 + (i & 1) * 16;
+          int x = b.size.w / 2 + i * b.size.w / 8, top = bubble.origin.y + bubble.size.h + 14 + (i & 1) * 16;
           graphics_draw_line(ctx, GPoint(x, top), GPoint(x, top + stretch - (i & 1) * 12));
         }
       }
     }
     graphics_context_set_text_color(ctx, s_bubble > 400 ? ACCENT : GColorWhite);
     graphics_draw_text(ctx, s_text, s_font, box, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-    if (s_state == SENDING && s_bubble >= 1000) fx_dots(ctx, GPoint(b.size.w / 2, 222), GColorWhite, s_dots);
+    if (s_state == SENDING && s_bubble >= 1000) fx_dots(ctx, GPoint(b.size.w / 2, BUTTON_Y(b.size.h) + BUTTON_HEIGHT / 2 + 3), GColorWhite, s_dots);
     return;
   }
   draw_result(ctx, b);
@@ -319,9 +331,11 @@ static void on_tap(GPoint at) {
   if (s_grow >= 1000 && grect_contains_point(&button, &at)) send();
 }
 
+#ifdef PBL_TOUCH
 static void on_swipe(const Recognizer *recognizer, RecognizerEvent event) {
   if (event == RecognizerEvent_Completed && (s_state == ASKING || s_state == FAILED)) window_stack_pop(true);
 }
+#endif
 
 static void confirm_clicks(void *context) {
   window_single_click_subscribe(BUTTON_ID_SELECT, on_send);
@@ -335,8 +349,10 @@ static void confirm_load(Window *window) {
   s_confirm_layer = layer_create(layer_get_bounds(root));
   layer_set_update_proc(s_confirm_layer, draw_confirm);
   layer_add_child(root, s_confirm_layer);
+#ifdef PBL_TOUCH
   window_set_touch_bridge_disabled(window, true);
   window_attach_recognizer(window, swipe_recognizer_create(on_swipe, NULL, SwipeDirection_Right));
+#endif
   s_grow = s_bubble = s_fly = s_result_in = 0;
   fit_text(layer_get_bounds(root));
   fx_start(&s_fx, 340, EaseOutBack, on_grow, NULL);
@@ -351,7 +367,8 @@ static void confirm_unload(Window *window) {
   s_confirm_window = NULL;
 }
 
-void confirm_window_push(const char *text) {
+void confirm_window_push(const char *text, int from_y) {
+  s_from_y = from_y;
   snprintf(s_text, sizeof(s_text), "%s", text);
   s_state = ASKING;
   s_confirm_window = window_create();

@@ -15,10 +15,26 @@ jobs:
       - run: python -m unittest test_server
       - name: Set it up as the README says
         run: |
-          ./setup.sh 127.0.0.1 > /dev/null
+          ./quick-reply setup 127.0.0.1
           sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' .env
-          docker compose up -d --build --wait --wait-timeout 120
+          ./quick-reply start
+          timeout 60 sh -c 'until ./quick-reply status; do sleep 2; done'
       - name: Pair and reply with the phone's code
-        run: node ../tests/phone.js "127.0.0.1:8787#$(sed -n 's/^QR_KEY=//p' .env)"
+        run: node ../tests/phone.js "$(./quick-reply pair)"
+      - name: Choose the page's password and make a new pairing code
+        run: |
+          code=$(./quick-reply admin | sed 's/.*setup=//')
+          ask() { curl -fsS -b jar -c jar -H 'X-Quick-Reply: 1' -d "$2" "http://127.0.0.1:8788/api/$1"; }
+          ask setup "{\"code\": \"$code\", \"password\": \"only for this test\"}"
+          old=$(./quick-reply pair)
+          ask new_key '{"password": "only for this test"}' > /dev/null
+          test "$old" != "$(./quick-reply pair)"
+          node ../tests/phone.js "$(./quick-reply pair)"
+      - name: Restart and keep the settings
+        run: |
+          before=$(./quick-reply pair)
+          ./quick-reply restart
+          timeout 60 sh -c 'until ./quick-reply status; do sleep 2; done'
+          node ../tests/phone.js "$before"
       - if: failure()
         run: docker compose logs

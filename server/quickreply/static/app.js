@@ -1,0 +1,333 @@
+'use strict';
+
+// Everything shown is put in as text, never as HTML, so a name or an error can't become part of the page.
+const ICONS = {
+  overview: 'M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z',
+  phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2',
+  accounts: 'M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z',
+  suggestions: 'M12 3l1.900 5.100L19 10l-5.100 1.900L12 17l-1.900-5.100L5 10l5.100-1.900zM19 16l.8 2.200L22 19l-2.200.8L19 22l-.8-2.200L16 19l2.200-.8z',
+  activity: 'M3 12h4l3-8 4 16 3-8h4',
+  settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
+  mail: 'M3 5h18v14H3zM3 6l9 7 9-7',
+  calendar: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4',
+  weather: 'M7 18a4 4 0 1 1 .7-7.900A5.500 5.500 0 0 1 18 11.500a3.300 3.300 0 0 1-.5 6.500z',
+  out: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h9',
+};
+const VIEWS = [['overview', 'Overview'], ['phone', 'Phone'], ['accounts', 'Accounts'], ['suggestions', 'Suggestions'], ['activity', 'Activity'], ['settings', 'Settings']];
+const KINDS = { yes_no: 'a yes or no question', choice: 'a choice', question: 'a question', forecast: 'a question about the weather', known: 'a question about your plans', check_in: 'a check-in', upset: 'someone upset', good_news: 'good news', thanks: 'thanks', bad_news: 'bad news', update: 'an update' };
+
+let state = null, view = 'overview', timer = null;
+const app = document.getElementById('app');
+
+function el(tag, props, ...children) {
+  const [name, ...classes] = tag.split('.');
+  const node = document.createElement(name || 'div');
+  if (classes.length) node.className = classes.join(' ');
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else if (k in node && k !== 'list') node[k] = v;
+    else node.setAttribute(k, v);
+  }
+  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  return node;
+}
+function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'i'); svg.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+const pill = (text, look) => el('span.pill' + (look ? '.' + look : ''), null, text);
+const card = (name, title, about, status, ...body) => el('section.card', null,
+  el('header', null, el('.badge', null, icon(name)), el('div', null, el('h2', null, title), about && el('p.dim.small', null, about)), status), ...body);
+
+function ago(t) {
+  if (!t) return 'Never';
+  const s = Math.max(0, state.now - t);
+  if (s < 60) return 'Just now';
+  if (s < 3600) return Math.floor(s / 60) + ' min ago';
+  if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+  return Math.floor(s / 86400) + ' d ago';
+}
+function lasting(s) {
+  if (s < 3600) return Math.max(1, Math.floor(s / 60)) + ' min';
+  if (s < 172800) return Math.floor(s / 3600) + ' h';
+  return Math.floor(s / 86400) + ' days';
+}
+
+let toastTimer;
+function toast(text) {
+  const t = document.getElementById('toast');
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 4000);
+}
+
+async function call(name, fields) {
+  let r;
+  try {
+    r = await fetch('/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Quick-Reply': '1' }, body: JSON.stringify(fields || {}) });
+  } catch (e) { throw new Error("The server isn't answering."); }
+  const body = await r.json().catch(() => ({}));
+  if (r.status === 401) { gate(true); throw new Error('Signed out.'); }
+  if (!r.ok) throw new Error(body.error || 'That didn’t work.');
+  return body;
+}
+
+// A button that runs something, shows it's busy, and says what went wrong beside it.
+function action(text, look, run, error) {
+  const b = el('button.b' + (look ? '.' + look : ''), { type: 'button' }, text);
+  b.addEventListener('click', async () => {
+    if (error) error.textContent = '';
+    b.disabled = true;
+    try { await run(b); } catch (e) { if (error && error.isConnected) error.textContent = e.message; else toast(e.message); }
+    b.disabled = false;
+  });
+  return b;
+}
+function field(label, props, hint) {
+  const input = el(props.rows ? 'textarea' : 'input', Object.assign({ id: 'f' + Math.random().toString(36).slice(2), autocomplete: 'off', spellcheck: false }, props));
+  return { input, node: el('div', null, el('label', { htmlFor: input.id }, label, hint && el('span.dim', null, ' ' + hint)), input) };
+}
+const problem = () => el('p.error', { role: 'alert' });
+function changed(next, message) {
+  state = next;
+  draw();
+  toast(next.message || message);
+}
+
+// What each account and model is up to, in one word.
+function accountStatus(a) {
+  if (!a.on) return pill('Not set up');
+  return a.ok ? pill('Connected', 'good') : pill('Offline', 'bad');
+}
+const modelReady = () => state.servers.some((s) => s.up && s.models.includes(state.model));
+const paired = () => state.phone_seen && state.now - state.phone_seen < 86400;
+
+const pages = {
+  overview() {
+    const a = state.accounts, on = Object.values(a).filter((x) => x.on), broken = on.filter((x) => !x.ok);
+    const services = on.length ? (broken.length ? ['bad', broken.length + ' offline'] : ['good', on.length + ' connected']) : state.demo ? ['warn', 'Demo only'] : ['bad', 'None yet'];
+    const model = !state.model ? ['', 'Off'] : modelReady() ? ['good', 'Ready'] : ['bad', 'Not ready'];
+    const phone = paired() ? ['good', 'Seen ' + ago(state.phone_seen).toLowerCase()] : ['warn', state.phone_seen ? 'Not seen today' : 'Not seen yet'];
+    const stop = (name, title, [look, text], to) => el('a.stop', { href: '#' + to }, el('.badge' + (look ? '.' + look : ''), null, icon(name)), el('b', null, title), el('span.dim.small', null, text));
+    const link = (s) => el('.link' + (s[0] === 'good' ? '.live' : ''));
+    const todo = [
+      !state.phone_seen && ['Pair your phone', 'Copy the pairing code into the Pebble app.', 'phone'],
+      !on.length && ['Connect an account', state.demo ? 'You’re seeing made-up conversations until you do.' : 'Nothing to show on the watch until you do.', 'accounts'],
+      state.model && !modelReady() && ['Get the AI model working', 'Until then the watch offers dictation and your quick replies.', 'suggestions'],
+    ].filter(Boolean);
+    return [
+      head('Overview', 'How your messages get to the watch and back.'),
+      el('section.card', null, el('.path', null,
+        stop('phone', 'Phone and watch', phone, 'phone'), link(phone),
+        stop('server', 'This server', ['good', 'Up ' + lasting(state.uptime)], 'settings'), link(services),
+        stop('accounts', 'Accounts', services, 'accounts'), link(model),
+        stop('suggestions', 'AI model', model, 'suggestions'))),
+      todo.length ? card('overview', 'Next', null, null, el('ul.list', null, todo.map(([t, d, to]) => el('li', null,
+        el('.grow', null, el('b', null, t), el('p.dim.small', null, d)), el('span.end', null, action('Open', '', () => { location.hash = to; })))))) : null,
+      el('.stats', null, [['Replies sent', state.replies], ['Conversations', state.conversations], ['Calendars', state.calendars.length], ['Weather', state.place ? 'On' : 'Off']]
+        .map(([t, n]) => el('.card', null, el('span.dim.small', null, t), el('b', null, String(n))))),
+      card('activity', 'Lately', null, null, eventList(state.events.slice(0, 5))),
+    ];
+  },
+
+  phone() {
+    const box = el('div'), error = problem();
+    const pass = field('This page’s password', { type: 'password', autocomplete: 'current-password' });
+    const renew = el('div', { hidden: true }, pass.node, el('.row', null, action('Make a new code', 'danger', async () => {
+      reveal((await call('new_key', { password: pass.input.value })).code);
+      pass.input.value = '';
+      renew.hidden = true;
+      toast('Done. Phones paired with the old code are locked out.');
+    }, error)));
+    function reveal(code) {
+      box.replaceChildren(el('span.code', null, code), el('.row', null, action('Copy', 'main', () => copy(code)), action('Hide', '', () => box.replaceChildren(show()))),
+        el('p.dim.small', null, 'Whoever has this can read and answer your messages. Treat it like a password.'));
+    }
+    const show = () => el('.row', null, action('Show the pairing code', 'main', async () => reveal((await call('pairing_code')).code), error));
+    box.append(show());
+    return [
+      head('Phone', 'Links the Pebble app on your iPhone to this server.'),
+      el('.two', null,
+        card('phone', 'Pair', null, paired() ? pill('Seen ' + ago(state.phone_seen).toLowerCase(), 'good') : pill('Not seen yet', 'warn'),
+          el('ol.steps', null, el('li', null, 'Open this page on your iPhone, with Tailscale connected.'), el('li', null, 'Copy the pairing code.'), el('li', null, 'Paste it into Quick Reply’s settings in the Pebble app.')),
+          box, error),
+        card('settings', 'Lost a phone?', 'Make a new code to lock it out. You’ll need to pair again.', null,
+          el('.row', null, action('Make a new code…', '', () => { renew.hidden = false; pass.input.focus(); })), renew)),
+      card('activity', 'Open it when a message arrives', 'An automation on the iPhone opens Quick Reply on the watch.', null,
+        el('ol.steps', null, el('li', null, 'In Apple’s Shortcuts app, add an automation for notifications from your messaging app.'), el('li', null, 'Set it to run immediately.'),
+          el('li', null, 'Add Pebble’s ', el('b', null, 'Launch Watch App on Watch'), ' action and choose Quick Reply.'), el('li', null, 'Mute that messaging app in Pebble’s notification settings, so each message shows once.'))),
+    ];
+  },
+
+  accounts() {
+    const account = (name, title, about, ic, where, secret, help) => {
+      const a = state.accounts[name], error = problem();
+      const w = field(where[0], { value: a.where, placeholder: where[1], type: where[2], autocapitalize: 'off' });
+      const s = field(secret, { type: 'password', autocomplete: 'new-password', placeholder: a.saved ? 'Saved. Leave empty to keep it' : '' });
+      return card(ic, title, about, accountStatus(a), a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null, w.node, s.node, error,
+        el('.row', null, action(a.saved ? 'Test and save' : 'Test and connect', 'main', async () => changed(await call('save_account', { name, where: w.input.value, secret: s.input.value }), 'Saved.'), error),
+          a.saved && action('Disconnect', 'danger', async () => { if (confirm('Disconnect ' + title + '? Its saved password is deleted.')) changed(await call('remove_account', { name }), 'Disconnected.'); }, error)), help);
+    };
+    return [
+      head('Accounts', 'Where messages come from. Nothing is saved until it has connected.'),
+      el('.two', null,
+        account('imessage', 'iMessage', 'Through BlueBubbles, on a Mac that stays on', 'accounts', ['BlueBubbles address', 'http://100.x.y.z:1234', 'text'], 'BlueBubbles password',
+          el('p.dim.small', null, 'Use the Mac’s Tailscale address, so the password never crosses a network unprotected.')),
+        account('gmail', 'Gmail', 'Your primary inbox', 'mail', ['Gmail address', 'you@gmail.com', 'email'], 'App password',
+          el('p.dim.small', null, 'Not your Google password. Turn on 2-step verification, then make one at myaccount.google.com/apppasswords.'))),
+      card('suggestions', 'Demo conversations', 'Made-up people, to try the watch app safely', state.demo ? pill('On', 'warn') : pill('Off'),
+        el('.row', null, action(state.demo ? 'Turn off' : 'Turn on', '', async () => changed(await call('demo', { on: !state.demo }), state.demo ? 'Demo off.' : 'Demo on.')),
+          state.demo && action('Send a demo message', '', async () => changed(await call('demo_message'), 'A new demo message has arrived.')))),
+      el('p.dim.small', null, 'WhatsApp and Messenger have no official way to do this for personal accounts, so they aren’t offered.'),
+    ];
+  },
+
+  suggestions() {
+    const e1 = problem(), e2 = problem(), e3 = problem(), e4 = problem(), e5 = problem(), result = el('div');
+    const model = field('Model', { value: state.model, placeholder: 'qwen3:1.7b', autocapitalize: 'off' });
+    const servers = field('Ollama servers', { value: state.servers.map((s) => s.url).join('\n'), rows: 2, autocapitalize: 'off' }, 'one per line, tried in order');
+    servers.input.style.minHeight = '64px';
+    const cal = field('Private iCal address', { type: 'password', placeholder: 'https://…/basic.ics' });
+    const place = field('Latitude, longitude', { value: state.place, placeholder: '51.5, -0.1' }, 'empty turns it off');
+    const canned = field('One per line, up to 10', { rows: 6, value: state.canned.join('\n'), spellcheck: true });
+    const say = field('A message someone might send', { placeholder: 'Are you free for dinner tonight?', spellcheck: true });
+    const go = action('Try it', 'main', async () => {
+      result.replaceChildren(el('p.dim', null, 'Thinking…'));
+      let r;
+      try { r = await call('try_message', { text: say.input.value }); } catch (e) { result.replaceChildren(); throw e; }
+      const used = r.why.facts && r.why.facts.length ? 'Used: ' + r.why.facts.join(' ') : r.why.plans ? 'Checked your calendar or the weather.' : 'Didn’t need your calendar or the weather.';
+      result.replaceChildren(el('.replies', null, r.replies.map((t) => el('div', null, t))),
+        el('p.dim.small', null, r.why.kind === 'secret' ? 'It’s about a password or code, so nothing is suggested.' : 'Read as ' + (KINDS[r.why.kind] || 'a message') + '. ' + used + ' Took ' + (r.ms / 1000).toFixed(1) + ' s.'));
+    }, e1);
+    say.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
+    const pull = state.pull;
+    return [
+      head('Suggestions', 'The three replies offered for each message.'),
+      card('suggestions', 'Try it', 'Only the model and your settings are used. Nothing is sent to anyone.', null, say.node, e1, el('.row', null, go), result),
+      el('.two', null,
+        card('server', 'AI model', 'Runs in Ollama on your own computers', !state.model ? pill('Off') : modelReady() ? pill('Ready', 'good') : pill('Not ready', 'bad'),
+          el('ul.list', null, state.servers.map((s) => el('li', null, el('span.dot' + (s.up ? '' : '.bad')), el('.grow', null, s.url, el('p.dim.small', null, !s.up ? 'Not answering' : s.models.includes(state.model) ? 'Has the model' : 'Doesn’t have ' + state.model)),
+            s.up && !s.models.includes(state.model) && state.model && !(pull && !pull.error) ? el('span.end', null, action('Download', '', async () => changed(await call('download_model', { url: s.url }), 'Downloading.'), e2)) : null))),
+          pull ? (pull.error ? el('p.error', null, 'Download failed: ' + pull.error) : el('div', null, el('p.dim.small', null, 'Downloading ' + pull.model + ': ' + pull.percent + '%'), bar(pull.percent))) : null,
+          servers.node, model.node, e2, el('.row', null, action('Save', 'main', async () => changed(await call('save_model', { servers: servers.input.value, model: model.input.value }), 'Saved.'), e2))),
+        el('div', null,
+          card('calendar', 'Calendars', 'Used only when a message is about a day or time', pill(state.calendars.length ? state.calendars.length + ' added' : 'None', state.calendars.length ? 'good' : ''),
+            el('ul.list', null, state.calendars.map((name, index) => el('li', null, el('.grow', null, name), el('span.end', null, action('Remove', 'danger', async () => changed(await call('remove_calendar', { index }), 'Removed.'), e3))))),
+            cal.node, el('p.dim.small', null, 'In Google Calendar: Settings, your calendar, Integrate calendar, Secret address in iCal format. Replies only ever say busy or free.'), e3,
+            el('.row', null, action('Add calendar', 'main', async () => changed(await call('add_calendar', { url: cal.input.value }), 'Added.'), e3))),
+          card('weather', 'Weather', 'From Open-Meteo, which gets your position to about 10 km', pill(state.place ? 'On' : 'Off', state.place ? 'good' : ''),
+            place.node, e4, el('.row', null, action('Save', 'main', async () => changed(await call('save_place', { place: place.input.value }), 'Saved.'), e4))))),
+      state.demo && !state.calendars.length && !state.place && el('p.dim.small', null, 'The demo uses a made-up calendar and forecast until you add your own.'),
+      card('accounts', 'Quick replies', 'Always offered on the watch, below the suggestions', null, canned.node, e5,
+        el('.row', null, action('Save', 'main', async () => changed(await call('save_canned', { canned: canned.input.value.split('\n') }), 'Saved.'), e5))),
+    ];
+  },
+
+  activity() {
+    return [head('Activity', 'Since the server last started. It never says who wrote, or what.'), el('section.card', null, eventList(state.events))];
+  },
+
+  settings() {
+    const e1 = problem(), e2 = problem();
+    const address = field('This server’s address', { value: state.address, placeholder: '100.x.y.z', autocapitalize: 'off' }, 'as your phone reaches it');
+    const zone = field('Time zone', { value: state.timezone, placeholder: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    const old = field('Current password', { type: 'password', autocomplete: 'current-password' });
+    const next = field('New password', { type: 'password', autocomplete: 'new-password' }, 'at least 10 characters');
+    return [
+      head('Settings', 'Changes take effect straight away.'),
+      el('.two', null,
+        card('server', 'Server', 'Version ' + state.version, pill('Running', 'good'), address.node, zone.node, e1,
+          el('.row', null, action('Save', 'main', async () => changed(await call('save_basics', { address: address.input.value, timezone: zone.input.value }), 'Saved.'), e1)),
+          el('p.dim.small', null, 'Changing the address changes the pairing code, so pair again afterwards.')),
+        card('settings', 'This page’s password', 'Signs out everywhere when it changes', null, old.node, next.node, e2,
+          el('.row', null, action('Change password', 'main', async () => { await call('change_password', { old: old.input.value, new: next.input.value }); toast('Changed. Sign in again.'); gate(true); }, e2)))),
+      card('activity', 'Moving, backing up, updating', null, null,
+        el('p', null, 'All settings are in the ', el('code', null, 'data'), ' folder beside the server. Copy the whole folder to move it to another computer, then run ', el('code', null, './quick-reply setup NEW_ADDRESS'), '. Messages are never stored.'),
+        el('p', null, 'To update, replace the program’s files and run ', el('code', null, './quick-reply update'), '.')),
+    ];
+  },
+};
+
+function head(title, about) { return el('.head', null, el('h1', null, title), el('p', null, about)); }
+function bar(percent) { const fill = el('div'); fill.style.width = percent + '%'; return el('.bar', null, fill); }
+function eventList(events) {
+  if (!events.length) return el('p.dim', null, 'Nothing yet.');
+  return el('ul.list', null, events.map((e) => el('li', null, el('span.dot' + (e.bad ? '.bad' : '')), el('.grow', null, e.text, e.times > 1 && el('span.dim', null, ' × ' + e.times)), el('span.end.dim.small', null, ago(e.t)))));
+}
+async function copy(text) {
+  // The clipboard needs https or localhost, so elsewhere this falls back to the older way.
+  try { await navigator.clipboard.writeText(text); } catch (e) {
+    const t = el('textarea', { value: text });
+    document.body.append(t);
+    t.select();
+    const done = document.execCommand('copy');
+    t.remove();
+    if (!done) throw new Error('Select the code and copy it.');
+  }
+  toast('Copied.');
+}
+
+function draw() {
+  const nav = VIEWS.map(([id, name]) => { const a = el('a', { href: '#' + id }, icon(id), name); if (id === view) a.setAttribute('aria-current', 'page'); return a; });
+  app.replaceChildren(el('.shell', null,
+    el('aside.side', null, el('.brand', null, el('img', { src: '/icon.svg', alt: '' }), 'Quick Reply'), el('nav', { 'aria-label': 'Main' }, nav),
+      el('button.out', { type: 'button', onclick: async () => { await call('logout').catch(() => {}); gate(true); } }, icon('out'), 'Sign out'), el('span.version.dim.small', null, 'Version ' + state.version)),
+    el('main', null, pages[view]().filter(Boolean))));
+}
+
+// Pages without a form to disturb keep themselves up to date.
+async function refresh() {
+  clearTimeout(timer);
+  const live = view === 'overview' || view === 'activity' || (state && state.pull && !state.pull.error);
+  if (live && !document.hidden) {
+    try { state = await call('state'); if (state) draw(); } catch (e) { if (!state) return; toast(e.message); }
+  }
+  if (state) timer = setTimeout(refresh, 5000);
+}
+async function route() {
+  if (!state) return;
+  const to = location.hash.slice(1);
+  view = pages[to] ? to : 'overview';
+  draw();
+  scrollTo(0, 0);
+  try { state = await call('state'); draw(); } catch (e) { if (state) toast(e.message); }
+}
+
+function gate(setUp) {
+  state = null;
+  clearTimeout(timer);
+  const link = /^#setup=([0-9a-f]+)$/.exec(location.hash), error = problem();
+  const code = field('Setup code', { value: link ? link[1] : '' }, 'from ./quick-reply admin');
+  const pass = field(setUp ? 'Password' : 'Choose a password', { type: 'password', autocomplete: setUp ? 'current-password' : 'new-password' }, setUp ? '' : 'at least 10 characters');
+  const again = field('Again', { type: 'password', autocomplete: 'new-password' });
+  const go = action(setUp ? 'Sign in' : 'Get started', 'main', async () => {
+    if (!setUp && pass.input.value !== again.input.value) throw new Error('Those passwords don’t match.');
+    await call(setUp ? 'login' : 'setup', setUp ? { password: pass.input.value } : { code: code.input.value, password: pass.input.value });
+    if (link) history.replaceState(null, '', '/');
+    await enter();
+  }, error);
+  const form = el('.card', { onkeydown: (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') go.click(); } },
+    el('img', { src: '/icon.svg', alt: '' }), el('h1', null, setUp ? 'Quick Reply' : 'Welcome to Quick Reply'),
+    el('p.dim', null, setUp ? 'Sign in to manage the server.' : 'Choose a password for managing this server.'),
+    setUp || link ? null : code.node, pass.node, setUp ? null : again.node, error, go);
+  app.replaceChildren(el('.gate', null, form));
+  pass.input.focus();
+}
+async function enter() {
+  state = await call('state');
+  await route();
+  refresh();
+}
+
+addEventListener('hashchange', route);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state) refresh(); });
+fetch('/api/session').then((r) => r.json()).then((s) => {
+  if (s.error) throw new Error(s.error);
+  return s.inside ? enter() : gate(s.set_up);
+}).catch((e) => app.replaceChildren(el('.gate', null, el('p', null, e.message || 'The server isn’t answering.'))));

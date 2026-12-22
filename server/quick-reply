@@ -1,0 +1,106 @@
+#!/bin/sh
+# Sets up and looks after a Quick Reply server.
+set -eu
+cd "$(dirname "$0")"
+umask 077
+
+usage() {
+  cat <<'END'
+Usage: ./quick-reply COMMAND
+
+  setup [ADDRESS]   First time, or when the server's address changes
+  start             Start in Docker, and again whenever the computer starts
+  run               Run in this window instead, without Docker
+  stop, restart     Stop it, or start it afresh
+  status            Whether it's running and healthy
+  logs              Follow what it prints
+  update            Rebuild after replacing the program's files
+
+  admin             The management page's address
+  pair              The pairing code for the Pebble app
+  new-key           New pairing code, locking out every paired phone
+  reset-password    Forget the management page's password
+END
+}
+
+SETTINGS=data/settings.env
+die() { echo "$*" >&2; exit 1; }
+get() { [ ! -f "$1" ] || sed -n "s/^$2=//p" "$1" | tail -1; }
+put() {  # put FILE NAME VALUE
+  { [ ! -f "$1" ] || grep -v "^$2=" "$1" || true; echo "$2=$3"; } > "$1.new"
+  mv "$1.new" "$1"
+}
+new_key() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+sha() { if command -v sha256sum > /dev/null; then sha256sum; else shasum -a 256; fi | cut -c1-20; }
+ready() { [ -n "$(get $SETTINGS QR_KEY)" ] || die "Run ./quick-reply setup first."; }
+compose() { command -v docker > /dev/null || die "Docker isn't installed. Use ./quick-reply run instead."; docker compose "$@"; }
+in_docker() { command -v docker > /dev/null && [ -n "$(docker compose ps -q quick-reply 2> /dev/null)" ]; }
+again() { if in_docker; then compose restart quick-reply; else echo "Restart it for this to take effect."; fi; }
+
+pair() { echo "$(get $SETTINGS QR_ADDRESS):8787#$(get $SETTINGS QR_KEY)"; }
+page() {
+  at=$(get .env QR_ADMIN)
+  url="http://${at:-127.0.0.1:8788}/"
+  if [ -z "$(get $SETTINGS QR_ADMIN_PASSWORD)" ]; then
+    url="$url#setup=$(printf 'quick-reply/admin/%s' "$(get $SETTINGS QR_KEY)" | sha)"
+  fi
+  echo "$url"
+}
+
+case ${1:-} in
+  setup)
+    mkdir -p data
+    chmod 700 data
+    [ -f .env ] || cp .env.example .env
+    [ -f $SETTINGS ] || put $SETTINGS QR_DEMO 1
+    [ -n "$(get $SETTINGS QR_KEY)" ] || put $SETTINGS QR_KEY "$(new_key)"
+    if [ -z "$(get $SETTINGS QR_TIMEZONE)" ]; then
+      zone=$(readlink /etc/localtime 2> /dev/null | sed -n 's|.*/zoneinfo/||p')
+      put $SETTINGS QR_TIMEZONE "${zone:-UTC}"
+    fi
+    address=${2:-$(get $SETTINGS QR_ADDRESS)}
+    [ -n "$address" ] || address=$(tailscale ip -4 2> /dev/null | head -1) || true
+    [ -n "$address" ] || die "What is this computer's Tailscale address? Run: ./quick-reply setup 100.x.y.z"
+    put $SETTINGS QR_ADDRESS "$address"
+    # The server runs as whoever set it up, so it can save settings in data/ and nothing else.
+    put .env QR_USER "$(id -u):$(id -g)"
+    cat <<END
+Ready. Now:
+
+  1. Start it:   ./quick-reply start    (or ./quick-reply run, without Docker)
+  2. Open:       $(page)
+
+The page shows how to pair your phone and connect accounts.
+END
+    ;;
+  start) ready; compose up -d --build; echo "Manage it at $(page)" ;;
+  run)
+    ready
+    if ! cmp -s requirements.txt .venv/installed; then
+      [ -d .venv ] || python3 -m venv .venv
+      if [ -x .venv/bin/pip ]; then .venv/bin/pip install -q --disable-pip-version-check -r requirements.txt
+      else uv pip install -q -p .venv -r requirements.txt; fi
+      cp requirements.txt .venv/installed
+    fi
+    at=$(get .env QR_ADMIN)
+    if [ -n "$at" ]; then export QR_ADMIN_HOST="${at%:*}" QR_ADMIN_PORT="${at##*:}"; fi
+    echo "Manage it at $(page)"
+    exec .venv/bin/python -m quickreply $SETTINGS
+    ;;
+  stop) compose stop ;;
+  restart) ready; compose up -d --force-recreate quick-reply ;;
+  status)
+    ready
+    if in_docker; then compose ps; fi
+    if curl -fsS -m 3 "http://$(get $SETTINGS QR_ADDRESS):8787/health" > /dev/null 2>&1; then echo "Answering at $(get $SETTINGS QR_ADDRESS):8787"
+    else die "Not answering at $(get $SETTINGS QR_ADDRESS):8787"; fi
+    ;;
+  logs) compose logs -f --tail 100 ;;
+  update) ready; compose pull --ignore-buildable; compose build --pull; compose up -d ;;
+  admin) ready; page ;;
+  pair) ready; pair ;;
+  new-key) ready; put $SETTINGS QR_KEY "$(new_key)"; again; echo "Pair again with:"; pair ;;
+  reset-password) ready; put $SETTINGS QR_ADMIN_PASSWORD ""; echo "Choose a new one at $(page)" ;;
+  help | -h | --help | "") usage ;;
+  *) usage >&2; exit 1 ;;
+esac

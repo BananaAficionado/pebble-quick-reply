@@ -27,7 +27,7 @@ static void show_status(const char *text, bool failed) {
 // One more row than there are conversations: refresh.
 static uint16_t row_count(MenuLayer *menu, uint16_t section, void *context) { return s_threads.count + 1; }
 
-static int16_t row_height(MenuLayer *menu, MenuIndex *index, void *context) { return 72; }
+static int16_t row_height(MenuLayer *menu, MenuIndex *index, void *context) { return FIT(72, 56, 44); }
 
 GColor service_color(const char *service) {
   if (!strcmp(service, "imessage")) return GColorIslamicGreen;
@@ -48,19 +48,23 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
   }
   const char **t = s_threads.cell[index->row];
   bool unread = t[5][0] == '1';
-  GFont font = fonts_get_system_font(unread ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_24);
-  // Rows away from the middle are cut short by the round edge.
-  int side = menu_cell_layer_is_highlighted(cell) ? 24 : 52;
+  bool highlighted = menu_cell_layer_is_highlighted(cell);
+  GFont font = fonts_get_system_font(unread ? FONT_BODY_BOLD : FONT_BODY);
   char title[72];
   snprintf(title, sizeof(title), "%s  %s", t[2], t[4]);
-  GRect box = GRect(44, 4, b.size.w - 88, 30);
-  GSize size = graphics_text_layout_get_content_size(title, font, box, GTextOverflowModeTrailingEllipsis,
-                                                     GTextAlignmentCenter);
-  graphics_draw_text(ctx, title, font, box, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-  graphics_context_set_fill_color(ctx, menu_cell_layer_is_highlighted(cell) ? GColorWhite : service_color(t[1]));
-  graphics_fill_circle(ctx, GPoint((b.size.w - size.w) / 2 - 12, 21), 5);
-  graphics_draw_text(ctx, t[3], fonts_get_system_font(FONT_KEY_GOTHIC_18), GRect(side, 36, b.size.w - 2 * side, 22),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  // Round rows away from the middle are cut short by the edge.
+  int left = FIT(44, 26, 22), side = FIT(highlighted ? 24 : 52, 26, 22), dot = 12;
+  GRect box = GRect(left, FIT(4, 0, 0), b.size.w - left - FIT(44, 8, 6), 30);
+  if (PBL_IF_ROUND_ELSE(true, false)) {
+    GSize size = graphics_text_layout_get_content_size(title, font, box, GTextOverflowModeTrailingEllipsis, TEXT_ALIGN);
+    dot = (b.size.w - size.w) / 2 - 12;
+  }
+  graphics_draw_text(ctx, title, font, box, GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
+  graphics_context_set_fill_color(ctx, highlighted ? GColorWhite : service_color(t[1]));
+  graphics_fill_circle(ctx, GPoint(dot, FIT(21, 17, 13)), FIT(5, 5, 4));
+  graphics_draw_text(ctx, t[3], fonts_get_system_font(FONT_SMALL),
+                     GRect(side, FIT(36, 29, 22), b.size.w - side - FIT(side, 8, 6), 22),
+                     GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
 }
 
 static void open_chat(int row) {
@@ -134,8 +138,8 @@ static void load(Window *window) {
   menu_layer_set_highlight_colors(s_menu, ACCENT, GColorWhite);
   menu_layer_set_click_config_onto_window(s_menu, window);
   layer_add_child(root, menu_layer_get_layer(s_menu));
-  s_status = text_layer_create(GRect(30, 86, bounds.size.w - 60, 120));
-  text_layer_set_font(s_status, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
+  s_status = text_layer_create(GRect(EDGE, bounds.size.h / 3, bounds.size.w - 2 * EDGE, bounds.size.h / 2));
+  text_layer_set_font(s_status, fonts_get_system_font(FONT_BODY_BOLD));
   text_layer_set_text_alignment(s_status, GTextAlignmentCenter);
   text_layer_set_background_color(s_status, GColorClear);
   layer_add_child(root, text_layer_get_layer(s_status));
@@ -160,8 +164,10 @@ int main(void) {
     window_set_window_handlers(s_window, (WindowHandlers){.load = load, .unload = unload});
     window_stack_push(s_window, true);
   }
+#ifdef PBL_TOUCH
   // Lists and long messages scroll with a finger, and a swipe right goes back.
   app_touch_navigation_enable(true);
+#endif
   comm_init(on_message);
   s_ready_timer = app_timer_register(15000, on_no_phone, NULL);
   app_event_loop();

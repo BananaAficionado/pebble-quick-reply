@@ -1,6 +1,9 @@
 import email.policy
 import hashlib
 import json
+import os
+import tempfile
+from pathlib import Path
 import threading
 import time
 import unittest
@@ -14,7 +17,10 @@ from nacl.bindings import crypto_secretbox, crypto_secretbox_open
 
 from quickreply.__main__ import handler
 from quickreply.demo import Demo
+from quickreply import admin
 from quickreply.gmail import Gmail, body_text
+from quickreply.host import Host
+from quickreply.settings import Settings
 from quickreply.imessage import IMessage
 from quickreply.model import Message, Offline, Thread, Uncertain
 from quickreply.secure import Channel, _derive
@@ -84,8 +90,13 @@ class Phone:
 
 
 class Http(unittest.TestCase):
+    def host(self):
+        host = Host(Settings(env={"QR_KEY": KEY}))
+        host.service = Service([Demo()], lambda n, m: ["A", "B", "C"])
+        return host
+
     def setUp(self):
-        self.server, self.url = serve(handler(Service([Demo()], lambda n, m: ["A", "B", "C"]), Channel(KEY)))
+        self.server, self.url = serve(handler(self.host()))
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.phone = Phone(self.url)
@@ -376,6 +387,122 @@ class Gmails(unittest.TestCase):
         m.set_content("<style>x{}</style><p>Hi &amp; bye</p><blockquote>old</blockquote>", subtype="html")
         from quickreply.gmail import _parse
         self.assertEqual(body_text(_parse(bytes(m))), "Hi & bye")
+
+
+class ManagementPage(unittest.TestCase):
+    PASSWORD = "correct horse battery"
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.folder.name, "settings.env")
+        self.settings = Settings(self.path, {"QR_DEMO": "1"})
+        self.settings.save({"QR_KEY": KEY, "QR_ADDRESS": "100.64.0.1", "QR_TIMEZONE": "Europe/London"})
+        self.host = Host(self.settings)
+        self.server, self.url = serve(admin.handler(self.host))
+        self.cookie = ""
+
+    def tearDown(self):
+        self.host.service.stop()
+        self.server.shutdown()
+        self.server.server_close()
+        self.folder.cleanup()
+
+    def call(self, name, fields=None, **headers):
+        headers = {"X-Quick-Reply": "1", "Cookie": self.cookie, **{k.replace("_", "-"): v for k, v in headers.items()}}
+        request = urllib.request.Request(self.url + "/api/" + name, json.dumps(fields or {}).encode(), headers)
+        try:
+            with urllib.request.urlopen(request, timeout=10) as r:
+                if r.headers.get("Set-Cookie"):
+                    self.set_cookie = r.headers["Set-Cookie"]
+                    self.cookie = self.set_cookie.partition(";")[0]
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    def sign_in(self):
+        self.assertEqual(self.call("setup", {"code": admin.setup_code(KEY), "password": self.PASSWORD})[0], 200)
+
+    def test_nothing_works_before_signing_in(self):
+        for name in admin.ACTIONS:
+            self.assertEqual(self.call(name)[0], 401, name)
+
+    def test_first_password_needs_the_code_and_can_be_set_once(self):
+        self.assertEqual(self.call("setup", {"code": "0" * 20, "password": self.PASSWORD})[0], 403)
+        self.assertEqual(self.call("setup", {"code": admin.setup_code(KEY), "password": "short"})[0], 400)
+        self.sign_in()
+        self.assertIn("HttpOnly", self.set_cookie)
+        self.assertIn("SameSite=Strict", self.set_cookie)
+        self.assertEqual(self.call("setup", {"code": admin.setup_code(KEY), "password": "another password"})[0], 403)
+        self.assertNotIn(self.PASSWORD, Path(self.path).read_text())
+        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+
+    def test_guessing_is_slowed(self):
+        self.sign_in()
+        self.cookie = ""
+        codes = [self.call("login", {"password": "guess"})[0] for _ in range(6)]
+        self.assertEqual(codes, [403] * 5 + [429])
+        self.assertEqual(self.call("login", {"password": self.PASSWORD})[0], 429)
+
+    def test_other_sites_are_refused(self):
+        self.sign_in()
+        self.assertEqual(self.call("state", X_Quick_Reply="")[0], 403)
+        self.assertEqual(self.call("state", Origin="http://evil.example")[0], 403)
+        self.assertEqual(self.call("state", Host="evil.example")[0], 403)
+        self.assertEqual(self.call("state", Host="server.tail1234.ts.net")[0], 200)
+        self.assertEqual(self.call("_apply", {"changes": {}})[0], 404)
+
+    def test_signing_out_ends_the_session(self):
+        self.sign_in()
+        kept = self.cookie
+        self.call("logout")
+        self.cookie = kept
+        self.assertEqual(self.call("state")[0], 401)
+
+    def test_saved_secrets_and_messages_stay_on_the_server(self):
+        self.sign_in()
+        self.settings.save({"GMAIL_APP_PASSWORD": "app-secret", "BLUEBUBBLES_PASSWORD": "bb-secret",
+                            "QR_CALENDARS": "https://cal.example/private-abc/basic.ics"})
+        shown = json.dumps(self.call("state")[1])
+        for secret in ("app-secret", "bb-secret", "private-abc", KEY, "ramen", "Sam Lee"):
+            self.assertNotIn(secret, shown)
+        self.assertIn("cal.example", shown)
+
+    def test_saved_password_is_not_sent_to_a_new_address(self):
+        self.sign_in()
+        self.settings.save({"BLUEBUBBLES_URL": "http://100.64.0.2:1234", "BLUEBUBBLES_PASSWORD": "bb-secret"})
+        status, body = self.call("save_account", {"name": "imessage", "where": "http://evil.example:1234", "secret": ""})
+        self.assertEqual((status, body["error"]), (400, "Enter the password."))
+
+    def test_account_is_saved_only_once_it_connects(self):
+        self.sign_in()
+        status, body = self.call("save_account", {"name": "imessage", "where": "http://127.0.0.1:9", "secret": "x"})
+        self.assertEqual(status, 400)
+        self.assertIn("isn't reachable", body["error"])
+        self.assertNotIn("BLUEBUBBLES_URL", Path(self.path).read_text())
+
+    def test_new_key_takes_effect_at_once(self):
+        self.sign_in()
+        self.assertEqual(self.call("new_key", {"password": "wrong password"})[0], 403)
+        old = self.host.channel
+        code = self.call("new_key", {"password": self.PASSWORD})[1]["code"]
+        self.assertIsNot(self.host.channel, old)
+        self.assertTrue(code.startswith("100.64.0.1:8787#"))
+        self.assertNotIn(KEY, code)
+
+    def test_bad_settings_change_nothing(self):
+        self.sign_in()
+        status, _ = self.call("save_model", {"servers": "http://127.0.0.1:9", "model": "big:cloud"})
+        self.assertEqual(status, 400)
+        self.assertEqual(self.call("state")[1]["model"], "")
+        self.assertEqual(self.call("save_basics", {"address": "a\nQR_KEY=0", "timezone": "Europe/London"})[0], 400)
+        self.assertEqual(self.settings.all()["QR_KEY"], KEY)
+
+    def test_demo_turns_off_and_on(self):
+        self.sign_in()
+        self.assertEqual(self.call("state")[1]["conversations"], 3)
+        self.assertEqual(self.call("demo", {"on": False})[1]["conversations"], 0)
+        self.assertEqual(self.call("demo_message")[0], 400)
+        self.assertEqual(self.call("demo", {"on": True})[1]["conversations"], 3)
 
 
 if __name__ == "__main__":

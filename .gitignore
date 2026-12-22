@@ -48,6 +48,7 @@ Temporary Items
 __pycache__
 
 .env
+data/
 !.env.example
 .venv
 __pycache__

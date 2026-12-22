@@ -1,0 +1,449 @@
+"""The management page: a small web app on a port of its own.
+
+It can read and change everything, so: it has a password, saved secrets never go back to the browser,
+and it never shows a message.
+"""
+
+import base64
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from http.cookies import CookieError, SimpleCookie
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+from . import __version__, context
+from .host import DEFAULT_CANNED, connectors, listed, suggester
+from .model import Message, Offline, Uncertain
+
+STATIC = Path(__file__).with_name("static")
+FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.css": ("app.css", "text/css; charset=utf-8"),
+         "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml")}
+SESSION_SECONDS = 12 * 3600
+TRIES, LOCKED_SECONDS = 5, 30
+
+# What each account needs, with the part that says where its password goes.
+ACCOUNTS = {
+    "imessage": {"where": "BLUEBUBBLES_URL", "secret": "BLUEBUBBLES_PASSWORD"},
+    "gmail": {"where": "GMAIL_ADDRESS", "secret": "GMAIL_APP_PASSWORD"},
+}
+
+
+class Wrong(Exception):
+    """Something to tell the person, in words they can act on."""
+
+    def __init__(self, text, status=400):
+        super().__init__(text)
+        self.status = status
+
+
+def hashed(password, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt, n=2 ** 14, r=8, p=1)
+    return "%s$%s" % (base64.b64encode(salt).decode(), base64.b64encode(digest).decode())
+
+
+def setup_code(key):
+    """Proves someone can see the server's own screen, before a password exists. `quick-reply` prints it."""
+    return hashlib.sha256(("quick-reply/admin/" + key).encode()).hexdigest()[:20]
+
+
+class Doors:
+    """Who may come in."""
+
+    def __init__(self, settings):
+        self._settings = settings
+        self._sessions = {}
+        self._lock = threading.Lock()
+        self._failed, self._locked_until = 0, 0
+
+    def is_set_up(self):
+        return bool(self._settings.all().get("QR_ADMIN_PASSWORD"))
+
+    def _attempt(self, right):
+        """One guess at a time: hashing is slow on purpose, and needs memory."""
+        with self._lock:
+            wait = self._locked_until - time.monotonic()
+            if wait > 0:
+                raise Wrong("Too many tries. Wait %d seconds." % (wait + 1), 429)
+            if right():
+                self._failed = 0
+                return True
+            self._failed += 1
+            if self._failed >= TRIES:
+                self._failed, self._locked_until = 0, time.monotonic() + LOCKED_SECONDS
+            return False
+
+    def knows(self, password):
+        def right():
+            saved = self._settings.all().get("QR_ADMIN_PASSWORD", "")
+            if not saved:
+                return False
+            return hmac.compare_digest(hashed(password, base64.b64decode(saved.partition("$")[0])), saved)
+        return self._attempt(right)
+
+    def choose(self, password):
+        if len(password) < 10:
+            raise Wrong("Use at least 10 characters.")
+        self._settings.save({"QR_ADMIN_PASSWORD": hashed(password)})
+        with self._lock:
+            self._sessions.clear()
+
+    def set_up(self, code, password):
+        if self.is_set_up():
+            raise Wrong("This server already has a password.", 403)
+        expected = setup_code(self._settings.all().get("QR_KEY", ""))
+        if not self._attempt(lambda: hmac.compare_digest(code.strip().lower().encode(), expected.encode())):
+            raise Wrong("That isn't the setup code. Run ./quick-reply admin on the server to see it.", 403)
+        self.choose(password)
+
+    def enter(self):
+        token = secrets.token_urlsafe(32)
+        with self._lock:
+            self._sessions[token] = time.monotonic()
+        return token
+
+    def leave(self, token):
+        with self._lock:
+            self._sessions.pop(token, None)
+
+    def inside(self, token):
+        with self._lock:
+            now = time.monotonic()
+            for old in [t for t, at in self._sessions.items() if now - at > SESSION_SECONDS]:
+                del self._sessions[old]
+            if token not in self._sessions:
+                return False
+            self._sessions[token] = now
+            return True
+
+
+def reachable_name(host, settings):
+    """Whether a browser could honestly be asking for us by this name.
+
+    A web page elsewhere can point a name of its own at this address and then talk to us as if we were
+    part of it. It can't do that with a plain address, or with a name only Tailscale hands out.
+    """
+    name = urlsplit("//" + host).hostname or ""
+    if name == "localhost" or name.endswith(".ts.net") or name in listed(settings.all().get("QR_ADMIN_NAMES")):
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
+class Page:
+    """What the buttons do. Each method takes the request's fields and returns what to show."""
+
+    def __init__(self, host, doors):
+        self._host, self._settings, self._doors = host, host.settings, doors
+
+    def _env(self):
+        return self._settings.all()
+
+    def _apply(self, changes, note):
+        before = self._env()
+        self._settings.save(changes)
+        try:
+            self._host.reload()
+        except ValueError as e:
+            self._settings.save({k: before.get(k, "") for k in changes})
+            raise Wrong(str(e)[:1].upper() + str(e)[1:] + ".") from None
+        self._host.note(note)
+        return self.state()
+
+    def state(self, **_):
+        env, host = self._env(), self._host
+        # Asked together, as any of them may be slow to say it isn't there.
+        with ThreadPoolExecutor(2) as both:
+            models = both.submit(host.models)
+            threads, offline = host.service.threads(max_age=30)
+            models = models.result()
+        errors, running = host.service.errors, host.service.names
+        accounts = {}
+        for name, needs in ACCOUNTS.items():
+            accounts[name] = {"where": env.get(needs["where"], ""), "saved": bool(env.get(needs["secret"])),
+                              "on": name in running, "ok": name in running and name not in offline,
+                              "error": errors.get(name, "")}
+        return {
+            "version": __version__, "uptime": int(time.time() - host.started),
+            "address": env.get("QR_ADDRESS", ""), "timezone": env.get("QR_TIMEZONE", ""),
+            "demo": env.get("QR_DEMO") == "1", "accounts": accounts, "conversations": len(threads),
+            "phone_seen": host.phone_seen and int(host.phone_seen), "replies": host.replies,
+            "model": env.get("OLLAMA_MODEL", ""), "servers": models, "pull": host.pull,
+            "calendars": [urlsplit(u).hostname or "calendar" for u in listed(env.get("QR_CALENDARS"))],
+            "place": env.get("QR_PLACE", ""), "canned": listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"),
+            "events": host.events(), "now": int(time.time()),
+        }
+
+    # Phone
+
+    def pairing_code(self, **_):
+        env = self._env()
+        if not env.get("QR_ADDRESS"):
+            raise Wrong("The server's address isn't set. Add it in Settings.")
+        return {"code": "%s:%s#%s" % (env["QR_ADDRESS"], env.get("QR_PUBLIC_PORT") or 8787, env["QR_KEY"])}
+
+    def new_key(self, password="", **_):
+        self._confirm(password)
+        self._apply({"QR_KEY": secrets.token_hex(32)}, "Made a new pairing code")
+        return self.pairing_code()
+
+    # Accounts
+
+    def save_account(self, name="", where="", secret="", **_):
+        if name not in ACCOUNTS:
+            raise Wrong("There's no such account.")
+        needs, env, where = ACCOUNTS[name], self._env(), where.strip()
+        if name == "imessage":
+            where = where.rstrip("/")
+            if not re.fullmatch(r"https?://[^\s/@?#]+", where):
+                raise Wrong("The address should look like http://100.x.y.z:1234")
+        elif not re.fullmatch(r"[^\s@]+@[^\s@]+", where):
+            raise Wrong("Enter the whole email address.")
+        if not secret:
+            # A saved password only ever goes where it was meant for.
+            if where != env.get(needs["where"]) or not env.get(needs["secret"]):
+                raise Wrong("Enter the password.")
+            secret = env[needs["secret"]]
+        try:
+            found = len(connectors({needs["where"]: where, needs["secret"]: secret})[0].threads())
+        except (Offline, Uncertain) as e:
+            raise Wrong("Not saved: %s." % e) from None
+        except Exception as e:
+            raise Wrong("Not saved: an unexpected answer (%s)." % type(e).__name__) from None
+        state = self._apply({needs["where"]: where, needs["secret"]: secret, "QR_DEMO": "0"},
+                            "Connected %s" % ("iMessage" if name == "imessage" else "Gmail"))
+        return dict(state, message="Connected. Found %d recent conversation%s." % (found, "" if found == 1 else "s"))
+
+    def remove_account(self, name="", **_):
+        if name not in ACCOUNTS:
+            raise Wrong("There's no such account.")
+        needs = ACCOUNTS[name]
+        return self._apply({needs["where"]: "", needs["secret"]: ""},
+                           "Removed %s" % ("iMessage" if name == "imessage" else "Gmail"))
+
+    def demo(self, on=False, **_):
+        return self._apply({"QR_DEMO": "1" if on else "0"}, "Turned the demo %s" % ("on" if on else "off"))
+
+    def demo_message(self, **_):
+        if not self._host.service.arrive():
+            raise Wrong("Turn the demo on first.")
+        return self.state()
+
+    # Suggestions
+
+    def save_model(self, servers="", model="", **_):
+        urls = listed(servers.replace("\n", ","))
+        if any(not re.fullmatch(r"https?://[^\s/@?#]+/?", u) for u in urls):
+            raise Wrong("Each address should look like http://100.x.y.z:11434")
+        return self._apply({"OLLAMA_URLS": ",".join(urls), "OLLAMA_MODEL": model.strip()}, "Changed the AI model")
+
+    def download_model(self, url="", **_):
+        env = self._env()
+        if url not in listed(env.get("OLLAMA_URLS")) or not env.get("OLLAMA_MODEL"):
+            raise Wrong("Save the model first.")
+        try:
+            self._host.download(url, env["OLLAMA_MODEL"])
+        except ValueError as e:
+            raise Wrong("%s." % e) from None
+        return self.state()
+
+    def add_calendar(self, url="", **_):
+        url = re.sub(r"^webcal:", "https:", url.strip())
+        if not re.fullmatch(r"https?://[^\s,]+", url):
+            raise Wrong("Paste the calendar's whole iCal address.")
+        now = datetime.now(timezone.utc)
+        try:
+            found = len(context.ICalendars([url])(now, now + timedelta(days=7)))
+        except Exception:  # Not what it says, as that can hold the address.
+            raise Wrong("Not added: that address didn't return a calendar.") from None
+        have = listed(self._env().get("QR_CALENDARS"))
+        if url in have:
+            raise Wrong("That calendar is already added.")
+        state = self._apply({"QR_CALENDARS": ",".join(have + [url])}, "Added a calendar")
+        return dict(state, message="Added. %d event%s in the next week." % (found, "" if found == 1 else "s"))
+
+    def remove_calendar(self, index=-1, **_):
+        have = listed(self._env().get("QR_CALENDARS"))
+        if not isinstance(index, int) or not 0 <= index < len(have):
+            raise Wrong("That calendar is already gone.")
+        del have[index]
+        return self._apply({"QR_CALENDARS": ",".join(have)}, "Removed a calendar")
+
+    def save_place(self, place="", **_):
+        if not place.strip():
+            return self._apply({"QR_PLACE": ""}, "Turned the weather off")
+        try:
+            lat, lon = (round(float(x), 1) for x in place.split(","))
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError
+        except ValueError:
+            raise Wrong("Enter latitude, then longitude, such as 51.5, -0.1") from None
+        # Rounded before it's saved, so the exact spot isn't kept anywhere.
+        rounded = "%s,%s" % (lat, lon)
+        try:
+            today = context.OpenMeteo(rounded)(datetime.now(self._zone()).date())
+        except Exception:
+            raise Wrong("Not saved: Open-Meteo didn't answer.") from None
+        state = self._apply({"QR_PLACE": rounded}, "Set the place for the weather")
+        return dict(state, message="Saved. Today there: %s" % today.text if today else "Saved.")
+
+    def try_message(self, text="", **_):
+        if not text.strip():
+            raise Wrong("Type a message to try.")
+        ask = suggester(self._env())
+        if not ask:
+            raise Wrong("Set up a model first.")
+        why, began = {}, time.monotonic()
+        replies = ask("Sam", [Message("try", text.strip()[:400], int(time.time()))], why)
+        if not replies and not why:
+            raise Wrong("No model server answered.")
+        return {"replies": replies, "why": why, "ms": int((time.monotonic() - began) * 1000)}
+
+    def save_canned(self, canned=(), **_):
+        lines = [re.sub(r"\s+", " ", str(c).replace("|", "/")).strip()[:100] for c in canned][:50]
+        lines = [c for c in lines if c]
+        if len(lines) > 10:
+            raise Wrong("The watch shows up to 10.")
+        return self._apply({"QR_CANNED": "|".join(lines)}, "Changed the quick replies")
+
+    # Settings
+
+    def _zone(self):
+        name = self._env().get("QR_TIMEZONE")
+        return ZoneInfo(name) if name else None
+
+    def save_basics(self, address="", timezone="", **_):
+        address, timezone = address.strip(), timezone.strip()
+        if not re.fullmatch(r"[A-Za-z0-9.-]+", address):
+            raise Wrong("Enter only the address, such as 100.x.y.z")
+        try:
+            ZoneInfo(timezone)
+        except Exception:
+            raise Wrong("Enter a time zone such as Europe/London.") from None
+        return self._apply({"QR_ADDRESS": address, "QR_TIMEZONE": timezone}, "Changed the settings")
+
+    def _confirm(self, password):
+        if not self._doors.knows(password):
+            raise Wrong("That isn't the current password.", 403)
+
+    def change_password(self, old="", new="", **_):
+        self._confirm(old)
+        self._doors.choose(new)
+        self._host.note("Changed the page's password")
+        return {"signed_out": True}
+
+
+ACTIONS = {name for name in vars(Page) if not name.startswith("_")}
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def handler(host):
+    doors = Doors(host.settings)
+    page = Page(host, doors)
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 60
+        server_version, sys_version = "QuickReply", ""
+
+        def log_message(self, *args):
+            pass
+
+        def _send(self, status, data, kind="application/json", cookie=None):
+            self.send_response(status)
+            for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"),
+                                ("Content-Security-Policy", CSP), ("X-Content-Type-Options", "nosniff"),
+                                ("Referrer-Policy", "no-referrer")):
+                self.send_header(name, value)
+            if cookie is not None:
+                self.send_header("Set-Cookie", "qr=%s; Path=/; HttpOnly; SameSite=Strict%s" % (cookie, "" if cookie else "; Max-Age=0"))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+
+        def _json(self, status, body, cookie=None):
+            self._send(status, json.dumps(body).encode(), cookie=cookie)
+
+        def _token(self):
+            try:
+                found = SimpleCookie(self.headers.get("Cookie", "")).get("qr")
+            except CookieError:
+                return ""
+            return found.value if found else ""
+
+        def _known_name(self):
+            if reachable_name(self.headers.get("Host", ""), host.settings):
+                return True
+            self._json(403, {"error": "Open this page by the server's address, or add its name to QR_ADMIN_NAMES."})
+            return False
+
+        def do_GET(self):
+            if not self._known_name():
+                return
+            if self.path == "/api/session":
+                return self._json(200, {"set_up": doors.is_set_up(), "inside": doors.inside(self._token())})
+            if self.path in FILES:
+                name, kind = FILES[self.path]
+                return self._send(200, (STATIC / name).read_bytes(), kind)
+            self._json(404, {"error": "Not found"})
+
+        do_HEAD = do_GET
+
+        def do_POST(self):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = -1
+            if not 0 <= length <= 20000:
+                self.close_connection = True
+                return self._json(413, {"error": "Too much"})
+            raw = self.rfile.read(length)
+            if not self._known_name():
+                return
+            # Another site can make a browser post here, but can't add this header or hide where it's from.
+            origin = self.headers.get("Origin")
+            if self.headers.get("X-Quick-Reply") != "1" or (origin and urlsplit(origin).netloc != self.headers.get("Host")):
+                return self._json(403, {"error": "Not from this page"})
+            name = self.path.removeprefix("/api/")
+            try:
+                fields = json.loads(raw or b"{}")
+                if not isinstance(fields, dict):
+                    raise ValueError
+                if name == "setup":
+                    doors.set_up(str(fields.get("code", "")), str(fields.get("password", "")))
+                    return self._json(200, {}, doors.enter())
+                if name == "login":
+                    if not doors.knows(str(fields.get("password", ""))):
+                        host.note("Someone gave the wrong password for this page", bad=True)
+                        raise Wrong("That isn't the password.", 403)
+                    return self._json(200, {}, doors.enter())
+                if not doors.inside(self._token()):
+                    return self._json(401, {"error": "Sign in first"})
+                if name == "logout":
+                    doors.leave(self._token())
+                    return self._json(200, {}, "")
+                if name not in ACTIONS:
+                    return self._json(404, {"error": "Not found"})
+                self._json(200, getattr(page, name)(**fields))
+            except Wrong as e:
+                self._json(e.status, {"error": str(e)})
+            except (ValueError, TypeError, AttributeError):
+                self._json(400, {"error": "Something in that form isn't right"})
+            except OSError as e:
+                self._json(500, {"error": "Couldn't save: %s" % (e.strerror or type(e).__name__)})
+
+    return Handler
