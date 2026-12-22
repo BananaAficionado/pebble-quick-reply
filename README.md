@@ -31,7 +31,7 @@ An early version. It works with the demo conversations it starts with.
 |---|---|
 | iMessage | Built, not yet tried with a real account. Needs an always-on Mac with [BlueBubbles](https://bluebubbles.app) |
 | Gmail | Built, not yet tried with a real account |
-| WhatsApp, Messenger | Not built. Neither has an official way to do this for personal accounts |
+| WhatsApp, Messenger | Built on [mautrix](https://docs.mau.fi)'s bridges, not yet tried with a real account. Against Meta's terms: read [the risks](#whatsapp-and-messenger) |
 
 Opening by itself relies on an iPhone automation, which is still being tested. For iMessage alone, look
 at **Set up messaging** in the Pebble app first: it may be all you need.
@@ -77,6 +77,32 @@ Quick Reply. Then mute that messaging app in Pebble's notification settings, so 
 
 **5. Connect your accounts** under **Accounts**. Each is tested before it's saved.
 
+## WhatsApp and Messenger
+
+Neither has an official way for an app to answer from a personal account, and Meta's terms don't allow
+unofficial ones. **Your account could be locked or banned.** To add them anyway:
+
+```sh
+./quick-reply chats
+```
+
+Then connect each under **Accounts**. This needs Docker and about 200 MB more memory. It runs the bridges
+that [mautrix](https://github.com/mautrix) publishes, unmodified, and a private Matrix server between them
+and Quick Reply. That server has no way to the internet, and keeps messages for 7 days.
+
+What keeps the risk low, following the bridges' own
+[advice](https://docs.mau.fi/bridges/go/whatsapp/authentication.html):
+
+- It signs in as an ordinary linked device, on your home connection.
+- It sends only what you pick on the watch, and only in conversations that already exist. It can't start
+  one, send in bulk, or reply by itself.
+- Use an established account with your normal phone number. Don't connect a new one.
+- Turn on two-factor authentication for Facebook first.
+- Keep the bridges current. They must match what WhatsApp and Messenger expect, and new versions come out
+  monthly: change the version in `compose.yaml`, then run `./quick-reply update`.
+
+To stop, choose **Disconnect** on the page, or remove it under **Linked Devices** in WhatsApp.
+
 ## Look after the server
 
 The management page shows whether everything is connected and lets you change it all: accounts, the AI
@@ -88,6 +114,7 @@ The command line does the rest:
 |---|---|
 | `./quick-reply status` | Says whether it's running and answering |
 | `./quick-reply logs` | Shows what it prints |
+| `./quick-reply chats` | Adds WhatsApp and Messenger |
 | `./quick-reply update` | Rebuilds, after you replace the program's files |
 | `./quick-reply pair` | Prints the pairing code |
 | `./quick-reply new-key` | Locks out every paired phone, such as a lost one |

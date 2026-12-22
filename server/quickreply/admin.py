@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 
 from . import __version__, context
 from .host import DEFAULT_CANNED, connectors, listed, suggester
+from .matrix import Bridge, Refused
 from .model import Message, Offline, Uncertain
 
 STATIC = Path(__file__).with_name("static")
@@ -37,6 +38,8 @@ ACCOUNTS = {
     "imessage": {"where": "BLUEBUBBLES_URL", "secret": "BLUEBUBBLES_PASSWORD"},
     "gmail": {"where": "GMAIL_ADDRESS", "secret": "GMAIL_APP_PASSWORD"},
 }
+
+CHATS = {"whatsapp": "WhatsApp", "messenger": "Messenger"}
 
 
 class Wrong(Exception):
@@ -177,6 +180,9 @@ class Page:
             accounts[name] = {"where": env.get(needs["where"], ""), "saved": bool(env.get(needs["secret"])),
                               "on": name in running, "ok": name in running and name not in offline,
                               "error": errors.get(name, "")}
+        for name in CHATS:
+            accounts[name] = {"ready": bool(env.get("QR_MATRIX_URL")), "on": name in running,
+                              "ok": name in running and name not in offline, "error": errors.get(name, "")}
         return {
             "version": __version__, "uptime": int(time.time() - host.started),
             "address": env.get("QR_ADDRESS", ""), "timezone": env.get("QR_TIMEZONE", ""),
@@ -236,6 +242,69 @@ class Page:
         needs = ACCOUNTS[name]
         return self._apply({needs["where"]: "", needs["secret"]: ""},
                            "Removed %s" % ("iMessage" if name == "imessage" else "Gmail"))
+
+    def _bridge(self, name, run):
+        """Has a bridge do something, putting what goes wrong in words."""
+        env = self._env()
+        if name not in CHATS:
+            raise Wrong("There's no such account.")
+        if not env.get("QR_MATRIX_URL"):
+            raise Wrong("On the server, run ./quick-reply chats first.")
+        try:
+            return run(Bridge(name, env["QR_BRIDGE_SECRET"]))
+        except Refused as e:
+            raise Wrong(str(e) or "%s refused (%d)." % (CHATS[name], e.status)) from None
+        except Offline:
+            raise Wrong("The %s bridge isn't running. On the server, run ./quick-reply chats." % CHATS[name]) from None
+        except Uncertain:
+            raise Wrong("%s took too long. Start again." % CHATS[name]) from None
+
+    def _signing_in(self, name, step):
+        """What to show next. Codes and passwords pass through here and aren't kept."""
+        if step.get("type") == "complete":
+            state = self._apply({"QR_" + name.upper(): "1", "QR_DEMO": "0"}, "Connected %s" % CHATS[name])
+            return {"done": True, "state": dict(state, message="Connected. Your conversations will appear over the next few minutes.")}
+        kind = step.get("type")
+        if kind not in ("user_input", "cookies", "display_and_wait"):
+            raise Wrong("%s wants a kind of check this page can't do yet, such as a passkey." % CHATS[name])
+        part = step.get(kind) or {}
+        shown = {"done": False, "login": step["login_id"], "step": step["step_id"], "txn": step.get("txn_id", ""), "kind": kind,
+                 "text": step.get("instructions") or ""}
+        if kind == "display_and_wait":
+            shown["code"] = part.get("data", "") if part.get("type") != "nothing" else ""
+            if part.get("type") == "qr":
+                import segno
+                shown["qr"] = ["".join(map(str, row)) for row in segno.make(part["data"], error="l", micro=False).matrix]
+                shown["code"] = ""
+        else:
+            shown["url"] = part.get("url", "")
+            shown["fields"] = [{k: f.get(k) for k in ("id", "type", "name", "description", "options", "pattern")} for f in part.get("fields") or []]
+        return shown
+
+    def chat_ways(self, name="", **_):
+        return {"ways": self._bridge(name, lambda b: [{"id": f["id"], "name": f["name"], "about": f["description"]} for f in b.flows()])}
+
+    def chat_start(self, name="", way="", **_):
+        return self._signing_in(name, self._bridge(name, lambda b: b.start(str(way))))
+
+    def chat_next(self, name="", login="", step="", txn="", kind="", fields=None, **_):
+        if kind not in ("user_input", "cookies", "display_and_wait"):
+            raise Wrong("Start again.")
+        return self._signing_in(name, self._bridge(name, lambda b: b.step(str(login), str(step), str(txn), kind, dict(fields or {}))))
+
+    def chat_cancel(self, name="", login="", **_):
+        self._bridge(name, lambda b: b.cancel(str(login)))
+        return {}
+
+    def chat_remove(self, name="", **_):
+        try:
+            self._bridge(name, lambda b: b.sign_out())
+            told = "Disconnected."
+        except Wrong:
+            if name not in CHATS:
+                raise
+            told = "Turned off here, but it may still be signed in. Remove it in %s's own settings." % CHATS[name]
+        return dict(self._apply({"QR_" + name.upper(): "0"}, "Removed %s" % CHATS[name]), message=told)
 
     def demo(self, on=False, **_):
         return self._apply({"QR_DEMO": "1" if on else "0"}, "Turned the demo %s" % ("on" if on else "off"))

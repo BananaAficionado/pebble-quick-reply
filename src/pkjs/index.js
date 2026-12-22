@@ -6,7 +6,7 @@ var defaults = require('./defaults');
 var UNREACHABLE = "Can't reach the server. Is Tailscale on?";
 var ROW = '\x1e', FIELD = '\x1f';
 var MAX_BYTES = 6000;
-var NAMES = { imessage: 'iMessage', gmail: 'Gmail', demo: 'Demo' };
+var NAMES = { imessage: 'iMessage', gmail: 'Gmail', whatsapp: 'WhatsApp', messenger: 'Messenger', demo: 'Demo' };
 
 function settings() {
   var saved = JSON.parse(localStorage.getItem('settings') || '{}');

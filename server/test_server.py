@@ -7,6 +7,7 @@ from pathlib import Path
 import threading
 import time
 import unittest
+from collections import OrderedDict
 from unittest import mock
 from zoneinfo import ZoneInfo
 from datetime import datetime, timedelta, timezone
@@ -19,7 +20,8 @@ from nacl.bindings import crypto_secretbox, crypto_secretbox_open
 
 from quickreply.__main__ import handler
 from quickreply.demo import Demo
-from quickreply import admin
+from quickreply import admin, chats
+from quickreply.matrix import Chats, Matrix
 from quickreply.gmail import Gmail, body_text
 from quickreply.host import Host
 from quickreply.settings import Settings
@@ -422,6 +424,83 @@ class Unanswered(unittest.TestCase):
         self.assertFalse(self.waiting(("Priya", "yeah!"), ("Sam", "Priya's coming, are you?")).elsewhere)
 
 
+class ChatRooms(unittest.TestCase):
+    ROOM, SAM = "!r:quickreply.local", "@whatsapp_1:quickreply.local"
+
+    def setUp(self):
+        self.matrix = Matrix.__new__(Matrix)
+        self.matrix._rooms, self.matrix._statuses = {}, OrderedDict()
+        self.matrix._changed, self.matrix._problem = threading.Condition(), None
+        self.matrix._call = self.called
+        self.sent, self.outcome = [], "SUCCESS"
+        self.bridge = mock.Mock(problem=lambda: None)
+        self.chats = Chats("whatsapp", "", "", "", self.matrix, self.bridge)
+        self.take(state=[
+            self.state("m.bridge", "x", {"bridgebot": "@whatsappbot:quickreply.local"}), self.state("m.room.name", "", {"name": "Sam Lee"}),
+            *(self.state("m.room.member", who, {"membership": "join", "displayname": name})
+              for who, name in ((self.SAM, "Sam Lee"), ("@me:quickreply.local", "me"), ("@whatsappbot:quickreply.local", "Bridge")))])
+
+    def state(self, kind, key, content):
+        return {"type": kind, "state_key": key, "content": content, "sender": "@whatsappbot:quickreply.local"}
+
+    def said(self, event_id, text, who=SAM, kind="m.text", **more):
+        return {"type": "m.room.message", "event_id": event_id, "sender": who, "origin_server_ts": 1000 * 1700000000,
+                "content": dict({"msgtype": kind, "body": text}, **more)}
+
+    def take(self, *timeline, state=()):
+        self.matrix._take({"rooms": {"join": {self.ROOM: {"state": {"events": list(state)}, "timeline": {"events": list(timeline)}}}}})
+
+    def called(self, method, path, body=None, patience=0, **query):
+        self.sent.append(body)
+        status = {"m.relates_to": {"event_id": "$mine"}, "status": self.outcome, "message": "Not allowed"}
+        threading.Timer(0.05, lambda: self.take({"type": "com.beeper.message_send_status", "content": status, "sender": "b"})).start()
+        return {"event_id": "$mine"}
+
+    def test_reads_a_conversation(self):
+        self.assertEqual(self.chats.threads(), [])  # Nothing said yet.
+        self.take(self.said("$1", "Hi"), self.said("$2", "beach.jpg", kind="m.image", filename="beach.jpg"),
+                  self.said("$3", "Look!", kind="m.image", filename="b.jpg"), self.said("$4", "a notice", "@whatsappbot:quickreply.local"),
+                  self.said("$5", "* Hello", **{"m.relates_to": {"rel_type": "m.replace", "event_id": "$1"}, "m.new_content": {"body": "Hello"}}),
+                  {"type": "m.room.redaction", "redacts": "$2", "content": {}, "sender": self.SAM, "event_id": "$6"},
+                  self.said("$7", "Nice", "@me:quickreply.local"))
+        thread, = self.chats.threads()
+        self.assertEqual((thread.name, thread.group, thread.last_me, thread.can_reply), ("Sam Lee", False, True, True))
+        self.assertEqual([(m.who, m.text) for m in self.chats.messages(thread)], [("Sam", "Hello"), ("Sam", "[Photo] Look!"), ("", "Nice")])
+
+    def test_sending_waits_for_the_other_service(self):
+        self.take(self.said("$1", "Hi"))
+        thread, = self.chats.threads()
+        self.chats.send(thread, "Hello!")
+        self.assertEqual(self.sent, [{"msgtype": "m.text", "body": "Hello!"}])
+        self.matrix._statuses.clear()
+        self.outcome = "FAIL_PERMANENT"
+        with self.assertRaisesRegex(Offline, "Not allowed"):
+            self.chats.send(thread, "Again")
+        self.matrix._statuses.clear()
+        self.outcome = "PENDING"
+        with self.assertRaises(Uncertain):
+            self.matrix.send(self.ROOM, "Again", "WhatsApp", wait=0.2)
+
+    def test_signed_out_sends_nothing(self):
+        self.take(self.said("$1", "Hi"))
+        thread, = self.chats.threads()
+        self.bridge.problem = lambda: "it isn't signed in"
+        self.chats._asked = 0
+        with self.assertRaises(Offline):
+            self.chats.send(thread, "Hello!")
+        self.assertEqual(self.sent, [])
+
+    def test_setup_is_private_and_happens_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = Settings(os.path.join(folder, "settings.env"))
+            self.assertTrue(chats.set_up(os.path.join(folder, "chats"), settings))
+            files = [p for p in Path(folder).rglob("*") if p.is_file()]
+            self.assertEqual({p.stat().st_mode & 0o777 for p in files}, {0o600})
+            before = {p: p.read_bytes() for p in files}
+            self.assertFalse(chats.set_up(os.path.join(folder, "chats"), settings))
+            self.assertEqual(before, {p: p.read_bytes() for p in files})
+
+
 class ManagementPage(unittest.TestCase):
     PASSWORD = "correct horse battery"
 
@@ -583,6 +662,23 @@ class ManagementPage(unittest.TestCase):
             self.assertEqual(self.call("save_weather", {"mode": "manual", "place": ""})[0], 400)
             self.assertEqual(self.call("save_weather", {"mode": "sideways"})[0], 400)
         self.assertEqual(self.call("state")[1]["place"], "Melbourne, Victoria, Australia")
+
+    def test_connecting_a_chat_service(self):
+        self.sign_in()
+        self.assertIn("quick-reply chats", self.call("chat_start", {"name": "whatsapp", "way": "qr"})[1]["error"])
+        self.settings.save({"QR_MATRIX_URL": "http://127.0.0.1:9", "QR_MATRIX_TOKEN": "t", "QR_BRIDGE_SECRET": "s"})
+        self.assertIn("isn't running", self.call("chat_start", {"name": "whatsapp", "way": "qr"})[1]["error"])
+        step = lambda **more: dict({"login_id": "L", "step_id": "S", "txn_id": "T", "instructions": "Scan it"}, **more)
+        with mock.patch.multiple("quickreply.admin.Bridge", start=lambda b, way: step(type="display_and_wait", display_and_wait={"type": "qr", "data": "2@abc"}),
+                                 step=lambda b, *a: step(type="complete", complete={}), sign_out=lambda b: None):
+            shown = self.call("chat_start", {"name": "whatsapp", "way": "qr"})[1]
+            self.assertEqual((shown["kind"], len(shown["qr"]), len(shown["qr"][0])), ("display_and_wait", 21, 21))
+            self.assertNotIn("2@abc", json.dumps(shown))
+            done = self.call("chat_next", dict(shown, name="whatsapp", fields={}))[1]
+            self.assertTrue(done["done"] and done["state"]["accounts"]["whatsapp"]["on"])
+            self.assertFalse(done["state"]["demo"])
+            self.assertFalse(self.call("chat_remove", {"name": "whatsapp"})[1]["accounts"]["whatsapp"]["on"])
+        self.assertEqual(self.call("chat_start", {"name": "../x", "way": "qr"})[0], 400)
 
 
 if __name__ == "__main__":

@@ -31,6 +31,8 @@ static int16_t row_height(MenuLayer *menu, MenuIndex *index, void *context) { re
 
 GColor service_color(const char *service) {
   if (!strcmp(service, "imessage")) return GColorIslamicGreen;
+  if (!strcmp(service, "whatsapp")) return GColorJaegerGreen;
+  if (!strcmp(service, "messenger")) return GColorBlueMoon;
   if (!strcmp(service, "gmail")) return GColorOrange;  // Red is kept for errors.
   return GColorVividCerulean;
 }

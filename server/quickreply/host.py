@@ -30,6 +30,10 @@ def connectors(env):
     if env.get("BLUEBUBBLES_URL") and env.get("BLUEBUBBLES_PASSWORD"):
         from .imessage import IMessage
         out.append(IMessage(env["BLUEBUBBLES_URL"], env["BLUEBUBBLES_PASSWORD"]))
+    for name in ("whatsapp", "messenger"):
+        if env.get("QR_MATRIX_URL") and env.get("QR_" + name.upper()) == "1":
+            from .matrix import Chats
+            out.append(Chats(name, env["QR_MATRIX_URL"], env["QR_MATRIX_TOKEN"], env["QR_BRIDGE_SECRET"]))
     return out
 
 

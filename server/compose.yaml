@@ -10,6 +10,7 @@ services:
     # QR_PUBLISH=100.x.y.z:8787
     ports: ["${QR_PUBLISH:-8787}:8787", "${QR_ADMIN:-127.0.0.1:8788}:8788"]
     volumes: ["./data:/data"]
+    networks: [chats, default]
     mem_limit: 256m
     read_only: true
     tmpfs: [/tmp]
@@ -41,6 +42,41 @@ services:
     depends_on: {ollama: {condition: service_healthy}}
     environment: {OLLAMA_HOST: "http://ollama:11434"}
     entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-qwen3:1.7b}"]
+
+  # WhatsApp and Messenger: ./quick-reply chats turns these on. They are mautrix's own bridges, which
+  # sign in as a linked device, and a private Matrix server that has no way to the internet.
+  matrix:
+    profiles: [chats]
+    image: ghcr.io/element-hq/synapse:v1.167.1
+    restart: unless-stopped
+    user: ${QR_USER:?run ./quick-reply setup}
+    entrypoint: [python, -m, synapse.app.homeserver, --config-path, /data/homeserver.yaml]
+    volumes: ["./data/chats/matrix:/data"]
+    networks: [chats]
+    mem_limit: 1g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  whatsapp: &bridge
+    profiles: [chats]
+    image: dock.mau.dev/mautrix/whatsapp:v26.12
+    restart: unless-stopped
+    user: ${QR_USER:?run ./quick-reply setup}
+    entrypoint: [/usr/bin/mautrix-whatsapp, -c, /data/config.yaml]
+    volumes: ["./data/chats/whatsapp:/data"]
+    networks: [chats, default]
+    depends_on: {matrix: {condition: service_healthy}}
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  messenger:
+    <<: *bridge
+    image: dock.mau.dev/mautrix/meta:v26.12
+    entrypoint: [/usr/bin/mautrix-meta, -c, /data/config.yaml]
+    volumes: ["./data/chats/messenger:/data"]
+
+networks:
+  chats:
+    internal: true
 
 volumes:
   ollama:

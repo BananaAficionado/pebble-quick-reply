@@ -37,5 +37,15 @@ jobs:
           ./quick-reply restart
           timeout 60 sh -c 'until ./quick-reply status; do sleep 2; done'
           node ../tests/phone.js "$before"
+      - name: Add WhatsApp and Messenger, up to where an account is needed
+        run: |
+          ./quick-reply chats
+          ask() { curl -fsS -b jar -c jar -H 'X-Quick-Reply: 1' -d "$2" "http://127.0.0.1:8788/api/$1"; }
+          timeout 60 sh -c 'until ./quick-reply status; do sleep 2; done'
+          ask login '{"password": "only for this test"}'
+          sleep 10
+          ask chat_ways '{"name": "whatsapp"}' | grep '"qr"'
+          ask chat_ways '{"name": "messenger"}' | grep '"facebook"'
+          ./quick-reply chats | grep 'already set up'
       - if: failure()
         run: docker compose logs

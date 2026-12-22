@@ -16,6 +16,7 @@ Usage: ./quick-reply COMMAND
   logs              Follow what it prints
   update            Rebuild after replacing the program's files
 
+  chats             Add WhatsApp and Messenger, which you then connect on the page
   admin             The management page's address
   pair              The pairing code for the Pebble app
   new-key           New pairing code, locking out every paired phone
@@ -86,6 +87,16 @@ END
     if [ -n "$at" ]; then export QR_ADMIN_HOST="${at%:*}" QR_ADMIN_PORT="${at##*:}"; fi
     echo "Manage it at $(page)"
     exec .venv/bin/python -m quickreply $SETTINGS
+    ;;
+  chats)
+    ready
+    compose build quick-reply
+    compose run --rm --no-deps -T quick-reply python -m quickreply.chats /data/chats
+    profiles=$(get .env COMPOSE_PROFILES)
+    case ",$profiles," in *,chats,*) ;; *) put .env COMPOSE_PROFILES "${profiles:+$profiles,}chats" ;; esac
+    compose up -d
+    compose restart quick-reply
+    echo "Connect them under Accounts at $(page)"
     ;;
   stop) compose stop ;;
   restart) ready; compose up -d --force-recreate quick-reply ;;

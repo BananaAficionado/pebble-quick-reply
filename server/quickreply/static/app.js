@@ -108,6 +108,72 @@ function whereabouts() {
   if (state.place_refused) return 'Your phone didn’t share its location. Open the Pebble app, then Quick Reply on your watch. If that doesn’t help, allow location for both Pebble in iPhone Settings and Quick Reply in the Pebble app.';
   return 'Waiting for your phone. Open the Pebble app, then Quick Reply on your watch.';
 }
+// WhatsApp and Messenger: the bridge decides each step of signing in, and this shows whatever it asks for.
+const RISK = {
+  whatsapp: 'WhatsApp’s terms don’t allow unofficial apps. The people who make this bridge say using it shouldn’t get you banned by itself, but nobody can promise that. New accounts and internet phone numbers are the most at risk.',
+  messenger: 'Meta’s terms don’t allow unofficial apps. It may lock your Facebook account until you confirm it’s you, so turn on two-factor authentication first.',
+};
+const RISK_KEEP = ' Quick Reply only sends a reply you pick, in a conversation that already exists.';
+const WAYS = {
+  qr: ['Scan a QR code', 'main'], phone: ['Use a phone number', ''],
+  facebook: ['Use a browser’s sign-in', 'main'], 'messenger-lite': ['Use a password', ''],
+};
+function chat(name, title, about) {
+  const a = state.accounts[name], error = problem(), panel = el('.signin'), agree = el('input', { type: 'checkbox' });
+  let current = 0;  // Goes up when something else is started, so an old wait can't draw over it.
+  const send = (step, fields) => call('chat_next', { name, login: step.login, step: step.step, txn: step.txn, kind: step.kind, fields });
+  const stop = (step) => action('Cancel', '', async () => { current++; panel.replaceChildren(ways); await call('chat_cancel', { name, login: step.login }).catch(() => {}); }, error);
+  const fail = (e) => { panel.replaceChildren(ways); error.textContent = e.message; };
+  const show = async (step, mine) => {
+    if (mine !== current) return;
+    if (step.done) return changed(step.state, 'Connected.');
+    if (step.kind === 'display_and_wait') {
+      panel.replaceChildren(el('p', null, step.text || 'Waiting…'), step.qr ? qr(step.qr) : step.code ? el('code.code.big', null, step.code) : '', el('.row', null, stop(step)));
+      if (step.qr || step.code) panel.firstChild.after(el('p.dim.small', null, 'On your phone: WhatsApp, Settings, Linked Devices, Link a Device' + (step.code ? ', Link with phone number instead.' : '.')));
+      try { await show(await send(step), mine); } catch (e) { if (mine === current) fail(e); }
+      return;
+    }
+    const cookies = step.kind === 'cookies';
+    const inputs = cookies ? [] : step.fields.map((f) => [f.id, field(f.name, { type: f.type === 'password' ? 'password' : f.type === 'phone_number' ? 'tel' : 'text', autocomplete: f.type === '2fa_code' ? 'one-time-code' : 'off', autocapitalize: 'off', placeholder: f.type === 'phone_number' ? '+61 400 000 000' : '' }, f.type === 'password' ? '' : f.description)]);
+    const paste = cookies && field('What you copied', { rows: 3, autocapitalize: 'off' });
+    panel.replaceChildren(...[step.text && !cookies && el('p', null, step.text),
+      cookies && el('ol.steps', null, el('li', null, 'On a computer, open a private window and its developer tools, on the Network tab.'), el('li', null, 'Sign in at ', el('b', null, step.url), '.'),
+        el('li', null, 'Search the list for graphql, right-click one, and choose Copy as cURL.'), el('li', null, 'Paste it here, then close the window without signing out.')),
+      ...inputs.map(([, f]) => f.node), paste && paste.node,
+      el('.row', null, action('Continue', 'main', async () => {
+        const fields = cookies ? pickCookies(paste.input.value, step.fields) : Object.fromEntries(inputs.map(([id, f]) => [id, id === 'phone_number' ? f.input.value.replace(/[^+\d]/g, '') : f.input.value]));
+        let next;
+        try { next = await send(step, fields); } catch (e) { return fail(e); }
+        show(next, mine);
+      }, error), stop(step))].filter(Boolean));
+  };
+  const ways = el('div', null, el('p.small', null, RISK[name] + RISK_KEEP), el('label.check', null, agree, ' I understand, and it’s my own account'),
+    el('.row', null, Object.entries(WAYS).filter(([id]) => (name === 'whatsapp') === (id === 'qr' || id === 'phone')).map(([way, [text, look]]) => action(text, look, async () => {
+      if (!agree.checked) throw new Error('Tick the box first.');
+      const mine = ++current;
+      show(await call('chat_start', { name, way }), mine);
+    }, error))));
+  panel.append(ways);
+  return card('accounts', title, about, accountStatus(a), a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null,
+    !a.ready ? el('p', null, 'On the server, run ', el('code', null, './quick-reply chats'), ' to add this.') : a.on ? el('.row', null, action('Disconnect', 'danger', async () => { if (confirm('Disconnect ' + title + '?')) changed(await call('chat_remove', { name }), 'Disconnected.'); }, error)) : panel, error);
+}
+// Only the cookies that were asked for leave the browser, from whatever way they were copied.
+function pickCookies(text, fields) {
+  const out = {};
+  for (const { id } of fields) {
+    const found = new RegExp('(?:^|[\\s;\'"{,])' + id + '["\']?\\s*[=:]\\s*["\']?([^;\\s\'",}]+)').exec(text);
+    if (!found) throw new Error('That doesn’t include ' + id + '. Copy it again once you’re signed in.');
+    try { out[id] = decodeURIComponent(found[1]); } catch (e) { out[id] = found[1]; }
+  }
+  return out;
+}
+function qr(rows) {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path'), size = rows.length + 8;
+  svg.setAttribute('viewBox', '0 0 ' + size + ' ' + size); svg.setAttribute('class', 'qr'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'QR code');
+  path.setAttribute('d', rows.map((row, y) => [...row].map((on, x) => (on === '1' ? 'M' + (x + 4) + ' ' + (y + 4) + 'h1v1h-1z' : '')).join('')).join(''));
+  svg.append(path);
+  return svg;
+}
 const problem = () => el('p.error', { role: 'alert' });
 function changed(next, message) {
   state = next;
@@ -196,10 +262,10 @@ const pages = {
           el('p.dim.small', null, 'Use the Mac’s Tailscale address, so the password never crosses a network unprotected.')),
         account('gmail', 'Gmail', 'Your primary inbox', 'mail', ['Gmail address', 'you@gmail.com', 'email'], 'App password',
           el('p.dim.small', null, 'Not your Google password. Turn on 2-step verification, then make one at myaccount.google.com/apppasswords.'))),
+      el('.two', null, chat('whatsapp', 'WhatsApp', 'As a linked device, like WhatsApp Web'), chat('messenger', 'Messenger', 'As one more place you’re signed in')),
       card('suggestions', 'Demo conversations', 'Made-up people, to try the watch app safely', state.demo ? pill('On', 'warn') : pill('Off'),
         el('.row', null, action(state.demo ? 'Turn off' : 'Turn on', '', async () => changed(await call('demo', { on: !state.demo }), state.demo ? 'Demo off.' : 'Demo on.')),
           state.demo && action('Send a demo message', '', async () => changed(await call('demo_message'), 'A new demo message has arrived.')))),
-      el('p.dim.small', null, 'WhatsApp and Messenger have no official way to do this for personal accounts, so they aren’t offered.'),
     ];
   },
 
