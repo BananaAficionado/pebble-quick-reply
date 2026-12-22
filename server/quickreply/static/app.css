@@ -101,3 +101,4 @@ a.stop { color: inherit; text-decoration: none; } a.stop:hover b { text-decorati
 [hidden] { display: none !important; }
 .qr { display: block; width: min(100%, 300px); margin: 14px 0; background: #fff; border-radius: 10px; shape-rendering: crispEdges; } .code.big { font-size: 1.6rem; letter-spacing: .12em; text-align: center; margin: 14px 0; }
 .check { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-weight: 500; cursor: pointer; } .check input { width: 18px; height: 18px; margin: 0; flex: none; }
+details { margin-top: 16px; } summary { cursor: pointer; padding: 6px 0; } details > p { margin: 6px 0 12px; }

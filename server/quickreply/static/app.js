@@ -116,7 +116,10 @@ const RISK = {
 const RISK_KEEP = ' Quick Reply only sends a reply you pick, in a conversation that already exists.';
 const WAYS = {
   qr: ['Scan a QR code', 'main'], phone: ['Use a phone number', ''],
-  facebook: ['Use a browser’s sign-in', 'main'], 'messenger-lite': ['Use a password', ''],
+  'messenger-lite': ['Sign in with Facebook', 'main'], facebook: ['Use a computer’s browser', ''],
+};
+const ASKS = {
+  'fi.mau.meta.messengerlite.email_password': 'Your usual Facebook sign-in. If you use two-factor authentication, the code comes next. It goes to Facebook through your own server, and your password isn’t kept.',
 };
 function chat(name, title, about) {
   const a = state.accounts[name], error = problem(), panel = el('.signin'), agree = el('input', { type: 'checkbox' });
@@ -134,11 +137,15 @@ function chat(name, title, about) {
       return;
     }
     const cookies = step.kind === 'cookies';
-    const inputs = cookies ? [] : step.fields.map((f) => [f.id, field(f.name, { type: f.type === 'password' ? 'password' : f.type === 'phone_number' ? 'tel' : 'text', autocomplete: f.type === '2fa_code' ? 'one-time-code' : 'off', autocapitalize: 'off', placeholder: f.type === 'phone_number' ? '+61 400 000 000' : '' }, f.type === 'password' ? '' : f.description)]);
+    const inputs = cookies ? [] : step.fields.map((f) => [f.id, field(f.name, { type: f.type === 'password' ? 'password' : f.type === 'phone_number' ? 'tel' : 'text', autocomplete: { '2fa_code': 'one-time-code', username: 'username', password: 'current-password' }[f.type] || 'off', autocapitalize: 'off', placeholder: f.type === 'phone_number' ? '+61 400 000 000' : '' }, f.type === 'password' ? '' : f.description)]);
     const paste = cookies && field('What you copied', { rows: 3, autocapitalize: 'off' });
-    panel.replaceChildren(...[step.text && !cookies && el('p', null, step.text),
-      cookies && el('ol.steps', null, el('li', null, 'On a computer, open a private window and its developer tools, on the Network tab.'), el('li', null, 'Sign in at ', el('b', null, step.url), '.'),
-        el('li', null, 'Search the list for graphql, right-click one, and choose Copy as cURL.'), el('li', null, 'Paste it here, then close the window without signing out.')),
+    panel.replaceChildren(...[step.text && !cookies && el('p', null, ASKS[step.step] || step.text),
+      cookies && el('ol.steps', null, el('li', null, 'In Chrome on a computer, open a new Incognito window and sign in at ', el('b', null, 'facebook.com'), '.'),
+        el('li', null, 'Press F12, or Option-Command-I on a Mac. In the panel that opens, choose ', el('b', null, 'Network'), ' at the top.'),
+        el('li', null, 'Reload the page, then type ', el('b', null, 'graphql'), ' in the panel’s Filter box.'),
+        el('li', null, 'Right-click any row, then choose Copy, then ', el('b', null, 'Copy as cURL'), '.'),
+        el('li', null, 'Paste it below. Then close the window, without signing out of Facebook.')),
+      cookies && el('p.dim.small', null, 'What you copied works like your password, so only paste it here.'),
       ...inputs.map(([, f]) => f.node), paste && paste.node,
       el('.row', null, action('Continue', 'main', async () => {
         const fields = cookies ? pickCookies(paste.input.value, step.fields) : Object.fromEntries(inputs.map(([id, f]) => [id, id === 'phone_number' ? f.input.value.replace(/[^+\d]/g, '') : f.input.value]));
@@ -147,12 +154,15 @@ function chat(name, title, about) {
         show(next, mine);
       }, error), stop(step))].filter(Boolean));
   };
+  const begin = (way) => action(...WAYS[way], async () => {
+    if (!agree.checked) throw new Error('Tick the box first.');
+    const mine = ++current;
+    show(await call('chat_start', { name, way }), mine);
+  }, error);
   const ways = el('div', null, el('p.small', null, RISK[name] + RISK_KEEP), el('label.check', null, agree, ' I understand, and it’s my own account'),
-    el('.row', null, Object.entries(WAYS).filter(([id]) => (name === 'whatsapp') === (id === 'qr' || id === 'phone')).map(([way, [text, look]]) => action(text, look, async () => {
-      if (!agree.checked) throw new Error('Tick the box first.');
-      const mine = ++current;
-      show(await call('chat_start', { name, way }), mine);
-    }, error))));
+    ...(name === 'whatsapp' ? [el('.row', null, begin('qr'), begin('phone'))]
+      : [el('.row', null, begin('messenger-lite')), el('details', null, el('summary.small', null, 'Password not working?'),
+        el('p.small', null, 'Facebook sometimes refuses it. First look for a “Was this you?” message from Facebook, approve it, and try again. If it still won’t, a computer’s browser can do it in about five steps.'), begin('facebook'))]));
   panel.append(ways);
   return card('accounts', title, about, accountStatus(a), a.connecting ? el('p', null, 'Connecting. This can take a minute, and this page will update.') : a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null,
     !a.ready ? el('p', null, 'On the server, run ', el('code', null, './quick-reply chats'), ' to add this.') : a.on ? el('.row', null, action('Disconnect', 'danger', async () => { if (confirm('Disconnect ' + title + '?')) changed(await call('chat_remove', { name }), 'Disconnected.'); }, error)) : panel, error);
