@@ -126,7 +126,13 @@ function chat(name, title, about) {
   let current = 0;  // Goes up when something else is started, so an old wait can't draw over it.
   const send = (step, fields) => call('chat_next', { name, login: step.login, step: step.step, txn: step.txn, kind: step.kind, fields });
   const stop = (step) => action('Cancel', '', async () => { current++; panel.replaceChildren(ways); await call('chat_cancel', { name, login: step.login }).catch(() => {}); }, error);
-  const fail = (e) => { panel.replaceChildren(ways); error.textContent = e.message; };
+  const fail = (e) => {
+    panel.replaceChildren(ways);
+    // The bridge's own words for this don't say what to do next.
+    const stuck = /this bridge doesn.t support yet/.test(e.message), other = ways.querySelector('details');
+    error.textContent = stuck ? 'Facebook asked for a security check that can’t be done here. Open the Facebook app, approve anything it asks, then try once more. If it still refuses, use a computer’s browser instead.' : e.message;
+    if (stuck && other) other.open = true;
+  };
   const show = async (step, mine) => {
     if (mine !== current) return;
     if (step.done) return changed(step.state, 'Connected.');

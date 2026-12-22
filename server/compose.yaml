@@ -70,7 +70,9 @@ services:
     security_opt: ["no-new-privileges:true"]
   messenger:
     <<: *bridge
-    image: dock.mau.dev/mautrix/meta:v26.12
+    # Their build of 21 December 2026 (ab7fa74e): v26.12 gives up when Facebook asks for a security check.
+    # Go back to a version number once v27.01 is out.
+    image: dock.mau.dev/mautrix/meta@sha256:b5fc08b903785eb5758575b6bc968e4020e8ddf7f3b97f0c5c54012ef5f63bfe
     entrypoint: [/usr/bin/mautrix-meta, -c, /data/config.yaml]
     volumes: ["./data/chats/messenger:/data"]
 
