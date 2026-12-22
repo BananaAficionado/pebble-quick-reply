@@ -30,9 +30,9 @@ An early version. It works with the demo conversations it starts with.
 
 | Service | State |
 |---|---|
-| iMessage | Built, not yet tried with a real account. Needs an always-on Mac with [BlueBubbles](https://bluebubbles.app) |
+| iMessage | Connects to a real account; replying is still being tested. Needs an always-on Mac with [BlueBubbles](https://bluebubbles.app) |
 | Gmail | Built, not yet tried with a real account |
-| WhatsApp, Messenger | Built on [mautrix](https://docs.mau.fi)'s bridges, not yet tried with a real account. Against Meta's terms: read [the risks](#whatsapp-and-messenger) |
+| WhatsApp, Messenger | Built on [mautrix](https://docs.mau.fi)'s bridges. Both connect to a real account; replying is still being tested. Against Meta's terms: read [the risks](#whatsapp-and-messenger) |
 
 Opening by itself relies on an iPhone automation, which is still being tested. For iMessage alone, look
 at **Set up messaging** in the Pebble app first: it may be all you need.

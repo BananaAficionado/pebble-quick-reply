@@ -59,6 +59,7 @@ class Room:
         self.bridge, self.name, self.unread, self.encrypted = None, "", 0, False
         self.people = {}
         self.power = {}
+        self.since = 0  # When the bridge made this room.
         self.events = OrderedDict()  # Event ID: Message.
 
     def take(self, event):
@@ -67,6 +68,8 @@ class Room:
             if kind == "m.bridge":
                 bot = str(content.get("bridgebot", ""))
                 self.bridge = next((b for b in BRIDGES if bot == "@%sbot:%s" % (b, DOMAIN)), self.bridge)
+            elif kind == "m.room.create":
+                self.since = int(event.get("origin_server_ts", 0) / 1000)
             elif kind == "m.room.name":
                 self.name = str(content.get("name") or "")
             elif kind == "m.room.power_levels":
@@ -295,10 +298,13 @@ class Chats:
 
     def threads(self):
         self._check()
-        out = []
-        for room_id, room in self._matrix.rooms(self.name):
+        out, rooms = [], self._matrix.rooms(self.name)
+        # Bridges can't always say that older messages were read, so only what came after linking counts as
+        # unread. Not after this room was made: a new message can be what made it.
+        linked = min((room.since for _, room in rooms), default=0)
+        for room_id, room in rooms:
             m = next(reversed(room.events.values()))
-            out.append(Thread(self.name, room_id, room.title, m.text, m.ts, m.id, m.me, unread=room.unread > 0 and not m.me,
+            out.append(Thread(self.name, room_id, room.title, m.text, m.ts, m.id, m.me, unread=room.unread > 0 and not m.me and m.ts >= linked,
                               can_reply=room.can_reply, group=len(room.others) > 1))
         return sorted(out, key=lambda t: -t.ts)[:15]
 

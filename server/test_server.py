@@ -508,6 +508,21 @@ class ChatRooms(unittest.TestCase):
         self.assertEqual((thread.name, thread.group, thread.last_me, thread.can_reply), ("Sam Lee", False, True, True))
         self.assertEqual([(m.who, m.text) for m in self.chats.messages(thread)], [("Sam", "Hello"), ("Sam", "[Photo] Look!"), ("", "Nice")])
 
+    def test_messages_from_before_linking_are_not_unread(self):
+        made = lambda ts: dict(self.state("m.room.create", "", {}), origin_server_ts=1000 * ts)
+        self.take(made(1700000100), self.said("$1", "Old news"))
+        self.matrix._rooms[self.ROOM].unread = 1
+        self.assertFalse(self.chats.threads()[0].unread)
+        self.take(dict(self.said("$2", "New"), origin_server_ts=1000 * 1700000200))
+        self.matrix._rooms[self.ROOM].unread = 2
+        self.assertTrue(self.chats.threads()[0].unread)
+        # Someone new writes, and the bridge makes a room for it a moment later.
+        self.ROOM = "!new:quickreply.local"
+        self.take(dict(self.said("$3", "Hello"), origin_server_ts=1000 * 1700000300),
+                  state=[made(1700000302), self.state("m.bridge", "x", {"bridgebot": "@whatsappbot:quickreply.local"})])
+        self.matrix._rooms[self.ROOM].unread = 1
+        self.assertEqual([t.unread for t in self.chats.threads()], [True, True])
+
     def test_sending_waits_for_the_other_service(self):
         self.take(self.said("$1", "Hi"))
         thread, = self.chats.threads()
