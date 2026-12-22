@@ -53,6 +53,14 @@ def run(service, request):
     return 404, {"error": "Not found"}
 
 
+def locate(host, request):
+    try:
+        host.phone_moved(str(request.get("place", "")))
+    except ValueError:
+        return 400, {"error": "Bad request"}
+    return 200, {}
+
+
 def row(t):
     return {"id": t.id, "service": t.service, "name": t.name, "key": t.key,
             "preview": ("You: " if t.last_me else "") + t.preview,
@@ -91,7 +99,9 @@ def handler(host):
                 host.note(REFUSED[str(e)], bad=True)
                 return self._answer(403)
             host.phone_asked()
-            status, body = run(host.service, request)
+            status, body = locate(host, request) if request.get("op") == "place" else run(host.service, request)
+            if request.get("op") in ("newest", "threads") and status == 200:
+                body["locate"] = host.locating  # Only then does the phone look up where it is.
             if request.get("op") == "reply" and status == 200:
                 sent = body["status"] == "sent"
                 host.replies += sent

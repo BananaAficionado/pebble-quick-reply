@@ -106,6 +106,7 @@ function watchForNew(seq, wait) {
       return setTimeout(function () { watchForNew(seq, wait); }, 700 * openTries);
     }
     if (error) return answer('popup', seq, '', error);
+    locate(r.locate);
     var t = r.thread;
     if (!t) {
       if (!popupShown) answer('popup', seq, '', null, '');
@@ -123,6 +124,21 @@ function watchForNew(seq, wait) {
   });
 }
 var popupShown = false;
+
+// Tells the server roughly where the phone is, for the weather, if the server is set to follow it.
+// The place is rounded to about 10 km here, so the exact one never leaves the phone.
+var located = false;
+function locate(wanted) {
+  if (!wanted || located) return;
+  located = true;
+  function tell(place) { request({ op: 'place', place: place }, 15000, function () {}); }
+  function round(degrees) { return Math.round(degrees * 10) / 10; }
+  try {
+    navigator.geolocation.getCurrentPosition(function (at) {
+      tell(round(at.coords.latitude) + ',' + round(at.coords.longitude));
+    }, function () { tell(''); }, { maximumAge: 30 * 60000, timeout: 15000, enableHighAccuracy: false });
+  } catch (e) { tell(''); }
+}
 var openTries = 0;
 var newestShown = 0;
 
@@ -131,6 +147,7 @@ var commands = {
   threads: function (seq) {
     request({ op: 'threads' }, 25000, function (error, r) {
       if (error) return answer('threads', seq, '', error);
+      locate(r.locate);
       var rows = r.threads.slice(0, 15).map(function (t) {
         return [t.id, t.service, clean(t.name, 40), clean(t.preview, 60).replace(/\n/g, ' '), ago(t.ts),
                 t.unread ? '1' : '0', t.canReply ? '1' : '0'];

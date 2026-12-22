@@ -93,6 +93,21 @@ function field(label, props, hint) {
   const input = el(props.rows ? 'textarea' : 'input', Object.assign({ id: 'f' + Math.random().toString(36).slice(2), autocomplete: 'off', spellcheck: false }, props));
   return { input, node: el('div', null, el('label', { htmlFor: input.id }, label, hint && el('span.dim', null, ' ' + hint)), input) };
 }
+// A row of choices, of which one is always picked.
+function choose(label, options, picked, onpick) {
+  const name = 'c' + Math.random().toString(36).slice(2);
+  const inputs = options.map(([value]) => el('input', { type: 'radio', name, value, checked: value === picked, onchange: () => onpick(value) }));
+  const node = el('fieldset.choose', null, el('legend', null, label), options.map(([, text], i) => el('label', null, inputs[i], el('span', null, text))));
+  onpick(picked);
+  return { node, value: () => inputs.find((i) => i.checked).value };
+}
+function whereabouts() {
+  const how = ' Your iPhone only shares it while the Pebble app is on screen, so the last place is kept for up to 3 days.';
+  if (state.weather !== 'auto') return 'Your phone sends it to about 10 km, and asks your permission first.' + how;
+  if (state.phone_place) return 'Your phone was last near ' + state.phone_place.replace(',', ', ') + '.' + how;
+  if (state.place_refused) return 'Your phone didn’t share its location. Open the Pebble app, then Quick Reply on your watch. If that doesn’t help, allow location for both Pebble in iPhone Settings and Quick Reply in the Pebble app.';
+  return 'Waiting for your phone. Open the Pebble app, then Quick Reply on your watch.';
+}
 const problem = () => el('p.error', { role: 'alert' });
 function changed(next, message) {
   state = next;
@@ -194,7 +209,12 @@ const pages = {
     const servers = field('Ollama servers', { value: state.servers.map((s) => s.url).join('\n'), rows: 2, autocapitalize: 'off' }, 'one per line, tried in order');
     servers.input.style.minHeight = '64px';
     const cal = field('Private iCal address', { type: 'password', placeholder: 'https://…/basic.ics' });
-    const place = field('Latitude, longitude', { value: state.place, placeholder: '51.5, -0.1' }, 'empty turns it off');
+    const place = field('Town', { value: state.place, placeholder: 'Melbourne' }, 'or latitude, longitude');
+    const about = el('p.dim.small');
+    const where = choose('Where', [['auto', 'My phone'], ['manual', 'Set place'], ['off', 'Off']], state.weather, (mode) => {
+      place.node.hidden = mode !== 'manual';
+      about.textContent = mode === 'auto' ? whereabouts() : mode === 'manual' ? 'The name goes to Open-Meteo to find the place.' : 'Suggestions won’t mention the weather.';
+    });
     const canned = field('One per line, up to 10', { rows: 6, value: state.canned.join('\n'), spellcheck: true });
     const say = field('A message someone might send', { placeholder: 'Are you free for dinner tonight?', spellcheck: true });
     const go = action('Try it', 'main', async () => {
@@ -221,9 +241,9 @@ const pages = {
             el('ul.list', null, state.calendars.map((name, index) => el('li', null, el('.grow', null, name), el('span.end', null, action('Remove', 'danger', async () => changed(await call('remove_calendar', { index }), 'Removed.'), e3))))),
             cal.node, el('p.dim.small', null, 'Google: Settings, your calendar, Integrate calendar, Secret address in iCal format. Outlook: Settings, Shared calendars, Publish a calendar. iPhone: in Calendar, tap Calendars, the ⓘ beside an iCloud calendar, Public Calendar, Share Link. Replies only ever say busy or free.'), e3,
             el('.row', null, action('Add calendar', 'main', async () => changed(await call('add_calendar', { url: cal.input.value }), 'Added.'), e3))),
-          card('weather', 'Weather', 'From Open-Meteo, which gets your position to about 10 km', pill(state.place ? 'On' : 'Off', state.place ? 'good' : ''),
-            place.node, e4, el('.row', null, action('Save', 'main', async () => changed(await call('save_place', { place: place.input.value }), 'Saved.'), e4))))),
-      state.demo && !state.calendars.length && !state.place && el('p.dim.small', null, 'The demo uses a made-up calendar and forecast until you add your own.'),
+          card('weather', 'Weather', 'From Open-Meteo, which gets your position to about 10 km', state.weather === 'auto' && !state.phone_place ? pill('Waiting') : state.weather === 'off' ? pill('Off') : pill('On', 'good'),
+            where.node, place.node, about, e4, el('.row', null, action('Save', 'main', async () => changed(await call('save_weather', { mode: where.value(), place: place.input.value }), 'Saved.'), e4))))),
+      state.demo && !state.calendars.length && state.weather === 'off' && el('p.dim.small', null, 'The demo uses a made-up calendar and forecast until you add your own.'),
       card('accounts', 'Quick replies', 'Always offered on the watch, below the suggestions', null, canned.node, e5,
         el('.row', null, action('Save', 'main', async () => changed(await call('save_canned', { canned: canned.input.value.split('\n') }), 'Saved.'), e5))),
     ];

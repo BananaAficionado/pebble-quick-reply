@@ -10,6 +10,7 @@ import ssl
 import threading
 import time
 import urllib.request
+from urllib.parse import quote
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -215,16 +216,45 @@ CODES = ((0, "clear"), (3, "cloudy"), (48, "foggy"), (57, "drizzle"), (67, "rain
          (86, "snow showers"), (99, "thunderstorms"))
 
 
+def rounded(place):
+    """Latitude and longitude to about 10 km. Raises ValueError if that isn't what it is."""
+    lat, lon = (round(float(x), 1) for x in place.split(","))
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("Not a place")
+    return lat, lon
+
+
+def find_place(name):
+    """Where a town is, as (its full name, latitude and longitude). None if there's no such town."""
+    found = json.loads(fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + quote(name))).get("results")
+    if not found:
+        return None
+    town = found[0]
+    parts = dict.fromkeys(town[k] for k in ("name", "admin1", "country") if town.get(k))
+    return ", ".join(parts), "%s,%s" % rounded("%s,%s" % (town["latitude"], town["longitude"]))
+
+
+def weather_mode(env):
+    """Where the weather is for: "auto" is wherever the phone is, "manual" a set place, "off" none."""
+    return env.get("QR_WEATHER") or ("manual" if env.get("QR_PLACE") else "off")
+
+
 class OpenMeteo:
     """Told only a position rounded to about 10 km, and nothing about any message."""
 
-    def __init__(self, place):
-        lat, lon = (round(float(x), 1) for x in place.split(","))
-        self._days = Cached(lambda: json.loads(fetch(
-            "https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s&timezone=auto&forecast_days=10&daily="
-            "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" % (lat, lon)))["daily"], 3600)
+    def __init__(self, where):
+        self._where = where  # Asked each time, since a phone moves. None while nobody knows.
+        self._place, self._days = None, None
 
     def __call__(self, date):
+        place = self._where()
+        if not place:
+            return None
+        if place != self._place:
+            self._days = Cached(lambda: json.loads(fetch(
+                "https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s&timezone=auto&forecast_days=10&daily="
+                "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" % rounded(place)))["daily"], 3600)
+            self._place = place
         d = self._days()
         if date.isoformat() not in d["time"]:
             return None
@@ -248,12 +278,14 @@ def demo_context(now=lambda: datetime.now().astimezone()):
     return Context(calendar, weather, now)
 
 
-def build(env):
+def build(env, phone_place=lambda: None):
     zone = ZoneInfo(env["QR_TIMEZONE"]) if env.get("QR_TIMEZONE") else None
 
     def now():  # A container's own clock is usually set to UTC.
         return datetime.now(zone) if zone else datetime.now().astimezone()
     calendars = [u.strip() for u in env.get("QR_CALENDARS", "").split(",") if u.strip()]
-    if not calendars and not env.get("QR_PLACE"):
+    mode = weather_mode(env)
+    if not calendars and mode == "off":
         return demo_context(now) if env.get("QR_DEMO") == "1" else None
-    return Context(ICalendars(calendars) if calendars else None, OpenMeteo(env["QR_PLACE"]) if env.get("QR_PLACE") else None, now)
+    where = phone_place if mode == "auto" else lambda: env.get("QR_PLACE")
+    return Context(ICalendars(calendars) if calendars else None, OpenMeteo(where) if mode != "off" else None, now)

@@ -94,3 +94,8 @@ code { background: var(--page); padding: 1px 6px; border-radius: 5px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 a.stop { color: inherit; text-decoration: none; } a.stop:hover b { text-decoration: underline; }
 .replies + p, input + p, textarea + p, div + p.small { margin-top: 10px; }
+.choose { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 14px; padding: 0; border: 0; } .choose legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.choose label { flex: 1 1 auto; margin: 0; cursor: pointer; } .choose input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.choose span { display: block; padding: 9px 12px; text-align: center; font-weight: 500; white-space: nowrap; border: 1px solid var(--line); border-radius: 9px; background: var(--field); }
+.choose input:checked + span { border-color: var(--blue); background: var(--blue-soft); color: var(--blue); } .choose input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 2px; }
+[hidden] { display: none !important; }

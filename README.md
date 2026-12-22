@@ -110,12 +110,13 @@ Never forward its ports on your router.
 
 - The seal holds even with Tailscale off. A network in between sees only when messages pass and roughly
   how big they are. The server rejects anything altered, repeated or more than two minutes old.
-- The watch app asks for the `LocalNetwork` permission only, so the phone won't let it contact the wider
-  internet. That covers Tailscale addresses (100.64.0.0/10), but not Tailscale names.
+- The watch app asks for `LocalNetwork`, and for `Location` only if you have the weather follow your
+  phone. Without `Internet`, the phone won't let it contact the wider internet. That covers Tailscale addresses (100.64.0.0/10), but not Tailscale names.
 - The management page never shows a message, and never gives back a password you've saved.
 - Asked if you're free, a suggestion says busy or free, never what the plans are.
 - The weather comes from [Open-Meteo](https://open-meteo.com), which gets your position rounded to
-  about 10 km. It is off until you set one.
+  about 10 km. It is off until you choose a place, or have it follow your phone. Your phone rounds its
+  location before sending it, and the server keeps only the latest.
 - With cloud dictation on in the Pebble app, that service hears your recording. Choose local with no
   fallback to keep it on your devices.
 

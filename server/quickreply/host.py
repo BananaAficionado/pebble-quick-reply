@@ -11,6 +11,7 @@ from .secure import Channel
 from .service import Service
 from .suggest import Ollama
 
+PLACE_LASTS = 3 * 86400  # Better no weather than last week's city.
 DEFAULT_CANNED = "Yes|No|OK, thanks!|On my way|Can't talk now, I'll reply later|Call you soon"
 
 
@@ -32,9 +33,9 @@ def connectors(env):
     return out
 
 
-def suggester(env):
+def suggester(env, phone_place=lambda: None):
     urls, model = listed(env.get("OLLAMA_URLS")), env.get("OLLAMA_MODEL")
-    return Ollama(urls, model, context=context.build(env)) if urls and model else None
+    return Ollama(urls, model, context=context.build(env, phone_place)) if urls and model else None
 
 
 class Host:
@@ -43,6 +44,7 @@ class Host:
         self.started = time.time()
         self.phone_seen = None
         self.replies = 0
+        self.place_refused = False  # The phone was asked where it is, and wouldn't say.
         self.pull = None  # A model being downloaded: {"model", "percent", "error"}.
         self._events = deque(maxlen=100)
         self._lock = threading.Lock()
@@ -54,7 +56,7 @@ class Host:
         """Puts the settings into effect. Raises ValueError, changing nothing, if they can't be."""
         env = self.settings.all()
         channel = Channel(env.get("QR_KEY", "").strip().lower())
-        service = Service(connectors(env), suggester(env), listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"),
+        service = Service(connectors(env), suggester(env, self.phone_place), listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"),
                           int(env.get("QR_POLL_SECONDS") or 60))
         with self._lock:
             old, self.service, self.channel = self.service, service, channel
@@ -76,6 +78,27 @@ class Host:
     def events(self):
         with self._lock:
             return [dict(e) for e in reversed(self._events)]
+
+    @property
+    def locating(self):
+        return context.weather_mode(self.settings.all()) == "auto"
+
+    def phone_place(self):
+        """Roughly where the phone last said it was, or None."""
+        place, _, at = self.settings.all().get("QR_PHONE_PLACE", "").rpartition(",")
+        return place if place and time.time() - int(at) < PLACE_LASTS else None
+
+    def phone_moved(self, place):
+        """The phone says where it is, or gives an empty place if it can't or may not.
+
+        iPhones only say while the Pebble app is on screen, so the last answer is kept. Only the last.
+        """
+        if not self.locating:
+            return
+        self.place_refused = not place
+        if place:
+            place = "%s,%s" % context.rounded(place)
+            self.settings.save({"QR_PHONE_PLACE": "%s,%d" % (place, time.time())})
 
     def phone_asked(self):
         if not self.phone_seen or time.time() - self.phone_seen > 600:

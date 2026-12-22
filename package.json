@@ -27,6 +27,11 @@
         "name": "LocalNetwork",
         "reason": "To reach the reply server you run",
         "required": true
+      },
+      {
+        "name": "Location",
+        "reason": "For the weather in suggested replies, if you set your server to follow your phone",
+        "required": false
       }
     ],
     "messageKeys": [

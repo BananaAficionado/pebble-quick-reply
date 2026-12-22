@@ -7,6 +7,8 @@ from pathlib import Path
 import threading
 import time
 import unittest
+from unittest import mock
+from zoneinfo import ZoneInfo
 from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.request
@@ -503,6 +505,53 @@ class ManagementPage(unittest.TestCase):
         self.assertEqual(self.call("demo", {"on": False})[1]["conversations"], 0)
         self.assertEqual(self.call("demo_message")[0], 400)
         self.assertEqual(self.call("demo", {"on": True})[1]["conversations"], 3)
+
+    def test_weather_follows_the_phone_only_when_asked(self):
+        self.sign_in()
+        phone, url = serve(handler(self.host))
+        try:
+            ask = lambda op, **more: Phone(url).call(op=op, **more)
+            state = lambda: self.call("state")[1]
+            self.assertFalse(ask("threads")[1]["locate"])
+            ask("place", place="-37.8136,144.9631")
+            self.assertNotIn("QR_PHONE_PLACE", self.settings.all())  # Not wanted, so not kept.
+
+            self.assertEqual(self.call("save_weather", {"mode": "auto"})[0], 200)
+            self.assertTrue(ask("threads")[1]["locate"])
+            ask("place", place="")
+            self.assertTrue(state()["place_refused"])
+            self.assertEqual(ask("place", place="-37.8136,144.9631")[0], 200)
+            self.assertEqual((state()["phone_place"], state()["place_refused"]), ("-37.8,145.0", False))
+            self.assertNotIn("8136", Path(self.path).read_text())
+            self.assertEqual(ask("place", place="200,1")[0], 400)
+            ask("place", place="")  # Refused later: the last place still stands.
+            self.assertEqual(state()["phone_place"], "-37.8,145.0")
+            self.settings.save({"QR_PHONE_PLACE": "-37.8,145.0,%d" % (time.time() - 4 * 86400)})
+            self.assertIsNone(state()["phone_place"])
+
+            self.assertEqual(self.call("save_weather", {"mode": "off"})[1]["weather"], "off")
+            self.assertEqual(self.settings.all()["QR_PHONE_PLACE"], "")
+        finally:
+            phone.shutdown()
+            phone.server_close()
+
+    def test_weather_for_a_town(self):
+        self.sign_in()
+        day = datetime.now(ZoneInfo("Europe/London")).date().isoformat()
+        def fetched(url):
+            if "geocoding" in url:
+                return json.dumps({"results": [{"name": "Melbourne", "admin1": "Victoria", "country": "Australia",
+                                                "latitude": -37.814, "longitude": 144.96332}]} if "Melb" in url else {}).encode()
+            self.assertIn("latitude=-37.8&longitude=145.0&", url)
+            return json.dumps({"daily": {"time": [day], "weather_code": [0], "temperature_2m_min": [14],
+                                         "temperature_2m_max": [26], "precipitation_probability_max": [5]}}).encode()
+        with mock.patch("quickreply.context.fetch", fetched):
+            status, body = self.call("save_weather", {"mode": "manual", "place": "Melbourne"})
+            self.assertEqual((status, body["weather"], body["place"]), (200, "manual", "Melbourne, Victoria, Australia"))
+            self.assertEqual(self.call("save_weather", {"mode": "manual", "place": "Nowhere"})[0], 400)
+            self.assertEqual(self.call("save_weather", {"mode": "manual", "place": ""})[0], 400)
+            self.assertEqual(self.call("save_weather", {"mode": "sideways"})[0], 400)
+        self.assertEqual(self.call("state")[1]["place"], "Melbourne, Victoria, Australia")
 
 
 if __name__ == "__main__":

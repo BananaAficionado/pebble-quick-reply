@@ -184,7 +184,9 @@ class Page:
             "phone_seen": host.phone_seen and int(host.phone_seen), "replies": host.replies,
             "model": env.get("OLLAMA_MODEL", ""), "servers": models, "pull": host.pull,
             "calendars": [urlsplit(u).hostname or "calendar" for u in listed(env.get("QR_CALENDARS"))],
-            "place": env.get("QR_PLACE", ""), "canned": listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"),
+            "weather": context.weather_mode(env), "place": env.get("QR_PLACE_NAME") or env.get("QR_PLACE", ""),
+            "phone_place": host.phone_place(), "place_refused": host.place_refused,
+            "canned": listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"),
             "events": host.events(), "now": int(time.time()),
         }
 
@@ -283,23 +285,32 @@ class Page:
         del have[index]
         return self._apply({"QR_CALENDARS": ",".join(have)}, "Removed a calendar")
 
-    def save_place(self, place="", **_):
-        if not place.strip():
-            return self._apply({"QR_PLACE": ""}, "Turned the weather off")
+    def save_weather(self, mode="", place="", **_):
+        # The place that isn't in use is forgotten.
+        blank = {"QR_WEATHER": mode, "QR_PLACE": "", "QR_PLACE_NAME": "", "QR_PHONE_PLACE": ""}
+        self._host.place_refused = False
+        if mode == "off":
+            return self._apply(blank, "Turned the weather off")
+        if mode == "auto":
+            return dict(self._apply(blank, "Set the weather to follow the phone"),
+                        message="Saved. Open Quick Reply on your watch, with the Pebble app open on your phone.")
+        if mode != "manual" or not place.strip():
+            raise Wrong("Enter a town, or latitude and longitude such as 51.5, -0.1")
         try:
-            lat, lon = (round(float(x), 1) for x in place.split(","))
-            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-                raise ValueError
-        except ValueError:
-            raise Wrong("Enter latitude, then longitude, such as 51.5, -0.1") from None
-        # Rounded before it's saved, so the exact spot isn't kept anywhere.
-        rounded = "%s,%s" % (lat, lon)
-        try:
-            today = context.OpenMeteo(rounded)(datetime.now(self._zone()).date())
+            try:
+                name, spot = "", "%s,%s" % context.rounded(place)
+            except ValueError:
+                found = context.find_place(place.strip()[:100])
+                if not found:
+                    raise Wrong("No town by that name. Check the spelling, or enter latitude and longitude.") from None
+                name, spot = found
+            today = context.OpenMeteo(lambda: spot)(datetime.now(self._zone()).date())
+        except Wrong:
+            raise
         except Exception:
             raise Wrong("Not saved: Open-Meteo didn't answer.") from None
-        state = self._apply({"QR_PLACE": rounded}, "Set the place for the weather")
-        return dict(state, message="Saved. Today there: %s" % today.text if today else "Saved.")
+        state = self._apply(dict(blank, QR_PLACE=spot, QR_PLACE_NAME=name), "Set the place for the weather")
+        return dict(state, message="Saved. Today in %s: %s" % (name or spot, today.text) if today else "Saved.")
 
     def try_message(self, text="", **_):
         if not text.strip():

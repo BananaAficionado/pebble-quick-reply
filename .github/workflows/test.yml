@@ -13,6 +13,7 @@ jobs:
         with: {python-version: "3.13"}
       - run: pip install -r requirements.txt
       - run: python -m unittest test_server
+      - run: node ../tests/location.js
       - name: Set it up as the README says
         run: |
           ./quick-reply setup 127.0.0.1
