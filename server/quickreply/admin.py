@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 from . import __version__, context
 from .host import DEFAULT_CANNED, connectors, listed, suggester
-from .matrix import Bridge, Refused
+from .matrix import CONNECTING, Bridge, Refused
 from .model import Message, Offline, Uncertain
 
 STATIC = Path(__file__).with_name("static")
@@ -172,7 +172,7 @@ class Page:
         # Asked together, as any of them may be slow to say it isn't there.
         with ThreadPoolExecutor(2) as both:
             models = both.submit(host.models)
-            threads, offline = host.service.threads(max_age=30)
+            threads, offline = host.service.threads(max_age=4 if host.service.errors else 30)
             models = models.result()
         errors, running = host.service.errors, host.service.names
         accounts = {}
@@ -182,7 +182,8 @@ class Page:
                               "error": errors.get(name, "")}
         for name in CHATS:
             accounts[name] = {"ready": bool(env.get("QR_MATRIX_URL")), "on": name in running,
-                              "ok": name in running and name not in offline, "error": errors.get(name, "")}
+                              "ok": name in running and name not in offline, "error": errors.get(name, ""),
+                              "connecting": errors.get(name) == CONNECTING}
         return {
             "version": __version__, "uptime": int(time.time() - host.started),
             "address": env.get("QR_ADDRESS", ""), "timezone": env.get("QR_TIMEZONE", ""),
@@ -262,8 +263,9 @@ class Page:
     def _signing_in(self, name, step):
         """What to show next. Codes and passwords pass through here and aren't kept."""
         if step.get("type") == "complete":
+            self._bridge(name, lambda b: b.settle())
             state = self._apply({"QR_" + name.upper(): "1", "QR_DEMO": "0"}, "Connected %s" % CHATS[name])
-            return {"done": True, "state": dict(state, message="Connected. Your conversations will appear over the next few minutes.")}
+            return {"done": True, "state": dict(state, message="Linked. Your conversations will appear over the next few minutes.")}
         kind = step.get("type")
         if kind not in ("user_input", "cookies", "display_and_wait"):
             raise Wrong("%s wants a kind of check this page can't do yet, such as a passkey." % CHATS[name])

@@ -15,6 +15,7 @@ from .model import Message, Offline, Thread, Uncertain
 KEEP_MESSAGES = 20
 MEDIA = {"m.image": "[Photo]", "m.video": "[Video]", "m.audio": "[Voice message]", "m.file": "[File]", "m.location": "[Location]"}
 STATUS = "com.beeper.message_send_status"
+CONNECTING = "it's still connecting"
 
 
 class Refused(Exception):
@@ -245,7 +246,15 @@ class Bridge:
             return None
         if kind == "BAD_CREDENTIALS":
             return "%s signed it out. Connect it again" % self.title
-        return "it's reconnecting" if kind in ("CONNECTING", "TRANSIENT_DISCONNECT", "") else str(state.get("message") or kind)[:120]
+        if kind in ("CONNECTING", "STARTING", ""):
+            return CONNECTING
+        return "it's reconnecting" if kind == "TRANSIENT_DISCONNECT" else str(state.get("message") or kind)[:120]
+
+    def settle(self, patience=6, pause=1):
+        """Waits for a new sign-in to connect, so that it isn't first shown as a failure."""
+        until = time.monotonic() + patience
+        while self.problem() == CONNECTING and time.monotonic() < until:
+            time.sleep(pause)
 
     def flows(self):
         # Those that need a browser we control, or a sign-in to renew, aren't for this page.
@@ -278,7 +287,8 @@ class Chats:
         self._problem, self._asked = None, 0
 
     def _check(self, max_age=20):
-        if not self._asked or time.monotonic() - self._asked > max_age:
+        # Good news keeps for a while. A problem may be over in a moment.
+        if not self._asked or time.monotonic() - self._asked > (min(max_age, 3) if self._problem else max_age):
             self._problem, self._asked = self._bridge.problem(), time.monotonic()
         if self._problem:
             raise Offline(self._problem)

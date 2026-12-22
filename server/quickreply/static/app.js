@@ -154,7 +154,7 @@ function chat(name, title, about) {
       show(await call('chat_start', { name, way }), mine);
     }, error))));
   panel.append(ways);
-  return card('accounts', title, about, accountStatus(a), a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null,
+  return card('accounts', title, about, accountStatus(a), a.connecting ? el('p', null, 'Connecting. This can take a minute, and this page will update.') : a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null,
     !a.ready ? el('p', null, 'On the server, run ', el('code', null, './quick-reply chats'), ' to add this.') : a.on ? el('.row', null, action('Disconnect', 'danger', async () => { if (confirm('Disconnect ' + title + '?')) changed(await call('chat_remove', { name }), 'Disconnected.'); }, error)) : panel, error);
 }
 // Only the cookies that were asked for leave the browser, from whatever way they were copied.
@@ -184,6 +184,7 @@ function changed(next, message) {
 // What each account and model is up to, in one word.
 function accountStatus(a) {
   if (!a.on) return pill('Not set up');
+  if (a.connecting) return pill('Connecting', 'warn');
   return a.ok ? pill('Connected', 'good') : pill('Offline', 'bad');
 }
 const modelReady = () => state.servers.some((s) => s.up && s.models.includes(state.model));
@@ -367,12 +368,20 @@ function draw() {
     el('main', null, pages[view]().filter(Boolean))));
 }
 
+const filling = () => document.activeElement?.matches('input, textarea') || !!app.querySelector('.qr, .code.big') || [...app.querySelectorAll('input[type=password], textarea')].some((i) => i.value);
+
 // Pages without a form to disturb keep themselves up to date.
 async function refresh() {
   clearTimeout(timer);
   const live = view === 'overview' || view === 'activity' || (state && state.pull && !state.pull.error);
-  if (live && !document.hidden) {
-    try { state = await call('state'); if (state) draw(); } catch (e) { if (!state) return; toast(e.message); }
+  // Accounts has forms, so it's only redrawn when an account has changed and nothing is being filled in.
+  const watched = view === 'accounts' && state && Object.values(state.accounts).some((a) => a.on && !a.ok);
+  if ((live || watched) && !document.hidden) {
+    try {
+      const before = state && JSON.stringify(state.accounts);
+      state = await call('state');
+      if (state && (live || (view === 'accounts' && JSON.stringify(state.accounts) !== before && !filling()))) draw();
+    } catch (e) { if (!state) return; toast(e.message); }
   }
   if (state) timer = setTimeout(refresh, 5000);
 }

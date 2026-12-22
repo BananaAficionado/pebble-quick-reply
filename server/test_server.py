@@ -21,7 +21,7 @@ from nacl.bindings import crypto_secretbox, crypto_secretbox_open
 from quickreply.__main__ import handler, run
 from quickreply.demo import Demo
 from quickreply import admin, chats
-from quickreply.matrix import Chats, Matrix
+from quickreply.matrix import Bridge, Chats, Matrix
 from quickreply.gmail import Gmail, body_text
 from quickreply.host import Host
 from quickreply.settings import Settings
@@ -531,6 +531,24 @@ class ChatRooms(unittest.TestCase):
             self.chats.send(thread, "Hello!")
         self.assertEqual(self.sent, [])
 
+    def test_a_new_sign_in_gets_time_to_connect(self):
+        states = ["CONNECTING", "", "CONNECTED"]
+        bridge = Bridge("whatsapp", "")
+        bridge.logins = lambda: [{"state": {"state_event": states.pop(0) if len(states) > 1 else states[0]}}]
+        self.assertEqual(bridge.problem(), "it's still connecting")
+        bridge.settle(patience=5, pause=0)
+        self.assertIsNone(bridge.problem())
+        states[:] = ["TRANSIENT_DISCONNECT"]
+        self.assertEqual(bridge.problem(), "it's reconnecting")
+
+    def test_a_problem_is_asked_about_again_sooner(self):
+        self.bridge.problem = lambda: "it's still connecting"
+        with self.assertRaises(Offline):
+            self.chats.threads()
+        self.bridge.problem = lambda: None
+        with mock.patch("quickreply.matrix.time.monotonic", return_value=self.chats._asked + 4):
+            self.chats._check()
+
     def test_setup_is_private_and_happens_once(self):
         with tempfile.TemporaryDirectory() as folder:
             settings = Settings(os.path.join(folder, "settings.env"))
@@ -711,7 +729,7 @@ class ManagementPage(unittest.TestCase):
         self.assertIn("isn't running", self.call("chat_start", {"name": "whatsapp", "way": "qr"})[1]["error"])
         step = lambda **more: dict({"login_id": "L", "step_id": "S", "txn_id": "T", "instructions": "Scan it"}, **more)
         with mock.patch.multiple("quickreply.admin.Bridge", start=lambda b, way: step(type="display_and_wait", display_and_wait={"type": "qr", "data": "2@abc"}),
-                                 step=lambda b, *a: step(type="complete", complete={}), sign_out=lambda b: None):
+                                 step=lambda b, *a: step(type="complete", complete={}), sign_out=lambda b: None, settle=lambda b: None):
             shown = self.call("chat_start", {"name": "whatsapp", "way": "qr"})[1]
             self.assertEqual((shown["kind"], len(shown["qr"]), len(shown["qr"][0])), ("display_and_wait", 21, 21))
             self.assertNotIn("2@abc", json.dumps(shown))
