@@ -29,10 +29,22 @@
 <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAMAAADVRocKAAAACXBIWXMAAAAAAAAAAQCEeRdzAAADAFBMVEUAAAAAAP8AUa8AVKsAVaoAVaoAVqoFWasUYrAgarUvdLk6e71Af8BPisRWj8ddk8lqnM5+qdSNs9mhwOCvyuS3z+e90+nA1erG2ezN3u7Y5fLp8Pjy9/v7/P7///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8A/wC/a8Q6AAABAHRSTlP///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AU/cHJQAAAt9JREFUeJzdmtmiojAMhstScObo4ah38/7PNpcqggtQ2kFxJ6XpxsXkTpT/I2maNthAkA+Lg88rOtYM5N4/ppxY6RNKBJMDqJX2zQL65sYLwIn8TemJiF+uOjT6INwBXfCdGr0PxQ1glzqQBTcnegB1rt9ZWj0BXqwP+hXgdHyfdg1S7E+/J3gMUW+xRweuLkzggUcHLqnq2QM+QYjcF4k3Sz3rEz7FPPh/AWGcJlEYKgQ4b+uqNgCEsznKu7B7jgUrz7IVUSZCswQjf1f5qfPBjmgUkP5EGvqdJav8rAGYLbWnR7TcggQQQDOD6RdkLRQlCBBmmvHpLco2wEhDgJnO+L5Ykp5QgHAuUxDF9yhhgQNQWeq2+XkcECfDGQeIyQLU7CSp/rTUBnAsWpU+tPwCADiFigNiewyoQYMM3MlzYPxQt+IAbDdSL7UBQzsVTP0jiWEAZfkI/1/g6z+WALE/IB7CHNDuKht9JaDemYcfAziU6tllBbA3BeCLeg4RSdaeB5lEK89p2q21UWnxGgAzyPPoUSrGZ60pgPyiyGKHA/BhTYxXuHKN21UAABIuY8yCgwO0YNgWEWLJBOYMIFan4M2/qXrRB34AASR3U9n+9mnAnAQAVSPpzaNlMa7PgGeD4n3MJALB+L6LQHwIcJrBo6CyGqpaEIDv16rODLI2hxIZTMlmp9+AEAE3UXCpOG90W6jLzhi8LqlF1eZbbxx0m0DSbGdf+DdJrJCWKmk15cdjukZoc84ao0acDOdloZhn2oB3E/nRQB8PMN3hYQFsqyylVgDzHSQOgOnPbAClxb4FAzBKTzzAMD3RAN8NiHF6IgHWDY4CYJGeKIBNeqIAe2t5ImLZJsiRsQmaQOHzBb/oAMxnjNgkfbLHYZ7on0B/Ltz/LPVFuJZJjyHqd+g9wIcLonoBdN64RnwcGnDuxODYg2MCdHDDYZgkR08uXzg4vzF2eOa6Y7diiMES/g/0eOoSvXmFugAAAABJRU5ErkJggg==" width="56" height="56" alt="">
 <h1>Quick Reply</h1>
 <p>Answer iPhone messages from your watch.</p>
+<section id="setup" hidden>
+  <h2>Setup needed</h2>
+  <p>iPhones don’t let watches answer messages. Quick Reply works around that with a free server that runs on your own computer, so your messages stay with you. Allow about 30 minutes.</p>
+  <ol>
+    <li><b>Start the server</b> on a computer that stays on, such as a home server or a Mac.</li>
+    <li><b>Connect your iPhone to it</b> with Tailscale, which is free, or a Cloudflare Tunnel.</li>
+    <li><b>Pair</b> below, then add your accounts on the server’s page. iMessage also needs a Mac that stays on.</li>
+    <li><b>Make the iPhone shortcut</b> that opens Quick Reply when a message arrives. The steps are further down.</li>
+  </ol>
+  <p>The full guide is at<br><a href="https://github.com/BananaAficionado/pebble-quick-reply">github.com/BananaAficionado/pebble-quick-reply</a></p>
+  <p class="dim">On Android you don’t need any of this: the Pebble app can already reply there.</p>
+</section>
 <section>
   <h2>Pair with the server</h2>
   <p id="paired" class="dim"></p>
-  <p>Copy the pairing code from the server's management page, under <b>Phone</b>. Keep Tailscale connected on this iPhone.</p>
+  <p>Copy the pairing code from the server's management page, under <b>Phone</b>. Keep Tailscale connected on this iPhone, unless you use Cloudflare. If the Pebble app then asks whether Quick Reply may reach your server’s address, allow it.</p>
   <label for="code">Pairing code</label>
   <input id="code" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="100.x.y.z:8787#...">
   <button id="save" disabled>Pair</button>
@@ -158,7 +170,8 @@
   Pebble.addEventListener('ready', function (e) {
     if (e.target !== 'pkjs') return;
     Pebble.sendMessage('pkjs', { type: 'load' }).then(function (s) {
-      $('paired').textContent = s.url ? 'Paired with ' + s.url.replace('http://', '') + '.' : '';
+      $('paired').textContent = s.url ? 'Paired with ' + s.url.replace(/^https?:\/\//, '') + '.' : '';
+      $('setup').hidden = !!s.paired;
       $('save').disabled = false;
       $('test').disabled = !s.url;
       if (s.look) {
@@ -184,7 +197,7 @@
     $('save').disabled = true;
     Pebble.sendMessage('pkjs', { type: 'save', code: $('code').value }).then(function (r) {
       say(r.message, r.ok ? 'good' : 'bad');
-      if (r.ok) $('test').disabled = false;
+      if (r.ok) { $('test').disabled = false; $('setup').hidden = true; }
     }, function () {
       say("The app didn't answer. Open it on the watch and try again.", 'bad');
     }).then(function () { $('save').disabled = false; });

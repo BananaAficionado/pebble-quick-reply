@@ -340,7 +340,10 @@ const pages = {
       head('Accounts', 'Where messages come from. Nothing is saved until it has connected.'),
       el('.two', null,
         account('imessage', 'iMessage', 'Through BlueBubbles, on a Mac that stays on', 'accounts', ['BlueBubbles address', 'http://100.x.y.z:1234', 'text'], 'BlueBubbles password',
-          el('p.dim.small', null, 'Use the Mac’s Tailscale address, so the password never crosses a network unprotected.')),
+          [el('p.dim.small', null, 'Use the Mac’s Tailscale address, so the password never crosses a network unprotected.'),
+            state.accounts.imessage.on && el('label.check', null, el('input', { type: 'checkbox', checked: state.accounts.imessage.filtered,
+              onchange: async (e) => { try { changed(await call('show_filtered', { on: e.target.checked }), 'Saved.'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message); } } }),
+              el('span', null, 'Show chats that Messages filters', el('span.dim.small', null, 'Such as verification codes, deliveries and unknown senders. They stay in Messages either way.')))]),
         account('gmail', 'Gmail', 'Your primary inbox', 'mail', ['Gmail address', 'you@gmail.com', 'email'], 'App password',
           el('p.dim.small', null, 'Not your Google password. Turn on 2-step verification, then make one at myaccount.google.com/apppasswords.'))),
       el('.two', null, chat('whatsapp', 'WhatsApp', 'As a linked device, like WhatsApp Web'), chat('messenger', 'Messenger', 'As one more place you’re signed in')),
@@ -402,7 +405,7 @@ const pages = {
 
   settings() {
     const e1 = problem(), e2 = problem();
-    const address = field('This server’s address', { value: state.address, placeholder: '100.x.y.z', autocapitalize: 'off' }, 'as your phone reaches it');
+    const address = field('This server’s address', { value: state.address, placeholder: '100.x.y.z', autocapitalize: 'off' }, 'as your phone reaches it, or https://… through Cloudflare');
     const zone = field('Time zone', { value: state.timezone, placeholder: Intl.DateTimeFormat().resolvedOptions().timeZone });
     const old = field('Current password', { type: 'password', autocomplete: 'current-password' });
     const next = field('New password', { type: 'password', autocomplete: 'new-password' }, 'at least 10 characters');
@@ -415,8 +418,8 @@ const pages = {
         card('settings', 'This page’s password', 'Signs out everywhere when it changes', null, old.node, next.node, e2,
           el('.row', null, action('Change password', 'main', async () => { await call('change_password', { old: old.input.value, new: next.input.value }); toast('Changed. Sign in again.'); gate(true); }, e2)))),
       card('activity', 'Moving, backing up, updating', null, null,
-        el('p', null, 'All settings are in the ', el('code', null, 'data'), ' folder beside the server. Copy the whole folder to move it to another computer, then run ', el('code', null, './quick-reply setup NEW_ADDRESS'), '. Messages are never stored.'),
-        el('p', null, 'To update, replace the program’s files and run ', el('code', null, './quick-reply update'), '.')),
+        el('p', null, 'All settings are in the ', el('code', null, 'data'), ' folder beside the server. Copy the whole folder to move it to another computer, then run ', el('code', null, './quick-reply setup NEW_ADDRESS'), '. In TrueNAS or another app manager, move the app’s data storage instead. Messages are never stored.'),
+        el('p', null, 'To update, replace the program’s files and run ', el('code', null, './quick-reply update'), ', or use your app manager’s update button.')),
     ];
   },
 };

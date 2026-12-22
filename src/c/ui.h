@@ -49,6 +49,10 @@ void confirm_window_result(uint32_t seq, const char *error);
 
 void inbox_refresh(void);
 
+// What to do before the app is any use. Goes away once the phone is paired.
+void setup_window_push(void);
+void setup_window_remove(void);
+
 GColor service_color(const char *service);
 // The app a conversation is in, such as "WhatsApp".
 const char *service_name(const char *service);

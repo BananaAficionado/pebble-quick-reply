@@ -49,3 +49,41 @@ jobs:
           ./quick-reply chats | grep 'already set up'
       - if: failure()
         run: docker compose logs
+  simple:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run the one-file version, which sets itself up
+        run: |
+          docker build -q -t ghcr.io/bananaaficionado/pebble-quick-reply:latest server
+          sed -i 's/QR_PASSWORD: ""/QR_PASSWORD: only for this test/; s/QR_ADDRESS: ""/QR_ADDRESS: 127.0.0.1/' server/simple.yaml
+          docker compose -f server/simple.yaml up -d --wait quick-reply
+          ask() { curl -fsS -b jar -c jar -H 'X-Quick-Reply: 1' -d "$2" "http://127.0.0.1:8788/api/$1"; }
+          ask login '{"password": "only for this test"}'
+          code=$(ask pairing_code '{}' | jq -r .code)
+          node tests/phone.js "$code"
+          docker compose -f server/simple.yaml up -d --wait --force-recreate quick-reply
+          node tests/phone.js "$code"
+      - if: failure()
+        run: docker compose -f server/simple.yaml logs quick-reply
+  truenas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - name: Install it as TrueNAS would, with TrueNAS's own scripts
+        run: |
+          version=$(sed -n 's/^app_version: //p' truenas/quick-reply/app.yaml)
+          test "$version" = "$(jq -r .version package.json)"
+          docker build -q -t "ghcr.io/bananaaficionado/pebble-quick-reply:$version" server
+          git clone -q --depth 1 https://github.com/truenas/apps "$RUNNER_TEMP/apps"
+          cp -r truenas/quick-reply "$RUNNER_TEMP/apps/ix-dev/community/"
+          cd "$RUNNER_TEMP/apps"
+          pip install -q -e '.[test]'
+          python .github/scripts/port_validation.py
+          for values in basic cloudflare; do
+            python .github/scripts/ci.py --train community --app quick-reply --test-file "$values-values.yaml"
+          done

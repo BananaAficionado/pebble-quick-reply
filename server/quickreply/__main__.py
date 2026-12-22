@@ -1,4 +1,5 @@
 import os
+import secrets
 import signal
 import sys
 import threading
@@ -126,8 +127,28 @@ def handler(host):
     return Handler
 
 
+def begin(settings):
+    """What `./quick-reply setup` does, for where there is no such command, such as TrueNAS or Portainer."""
+    env, new = settings.all(), {}
+    if not env.get("QR_KEY"):
+        new["QR_KEY"] = secrets.token_hex(32)
+        if not env.get("QR_DEMO"):
+            new["QR_DEMO"] = "1"
+    if env.get("QR_PASSWORD") and not env.get("QR_ADMIN_PASSWORD"):  # Only the first one: it can be changed on the page.
+        if len(env["QR_PASSWORD"]) < 10:
+            sys.exit("Can't start: QR_PASSWORD needs at least 10 characters")
+        new["QR_ADMIN_PASSWORD"] = admin.hashed(env["QR_PASSWORD"])
+    try:
+        if new:
+            settings.save(new)
+    except OSError as e:
+        sys.exit("Can't start: the data folder can't be written to (%s). It must belong to user %d." % (e.strerror, os.getuid()))
+
+
 def main():
-    settings = Settings(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("QR_SETTINGS"), os.environ)
+    settings = Settings(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("QR_SETTINGS"),
+                        {**os.environ, "QR_TIMEZONE": os.environ.get("QR_TIMEZONE") or os.environ.get("TZ") or "UTC"})
+    begin(settings)
     env = settings.all()
     try:
         host = Host(settings)
@@ -139,6 +160,9 @@ def main():
     page = (env.get("QR_ADMIN_HOST") or "127.0.0.1", int(env.get("QR_ADMIN_PORT") or 8788))
     threading.Thread(target=ThreadingHTTPServer(page, admin.handler(host)).serve_forever, daemon=True).start()
     print("Quick Reply: phone on %s:%d, management page on %s:%d" % (phone + page), flush=True)
+    if not env.get("QR_ADMIN_PASSWORD"):
+        # Of no use once a password has been chosen.
+        print("Open the management page and choose a password. Setup code: %s" % admin.setup_code(env["QR_KEY"]), flush=True)
     ThreadingHTTPServer(phone, handler(host)).serve_forever()
 
 

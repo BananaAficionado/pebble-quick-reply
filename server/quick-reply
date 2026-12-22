@@ -17,6 +17,7 @@ Usage: ./quick-reply COMMAND
   update            Rebuild after replacing the program's files
 
   chats             Add WhatsApp and Messenger, which you then connect on the page
+  cloudflare        Reach it through a Cloudflare Tunnel instead of Tailscale
   admin             The management page's address
   pair              The pairing code for the Pebble app
   new-key           New pairing code, locking out every paired phone
@@ -38,7 +39,14 @@ compose() { command -v docker > /dev/null || die "Docker isn't installed. Use ./
 in_docker() { command -v docker > /dev/null && [ -n "$(docker compose ps -q quick-reply 2> /dev/null)" ]; }
 again() { if in_docker; then compose restart quick-reply; else echo "Restart it for this to take effect."; fi; }
 
-pair() { echo "$(get $SETTINGS QR_ADDRESS):8787#$(get $SETTINGS QR_KEY)"; }
+# Where the phone reaches the server: an https address through Cloudflare, or else a port on this computer.
+where() { case $(get $SETTINGS QR_ADDRESS) in https://*) get $SETTINGS QR_ADDRESS ;; *) echo "$(get $SETTINGS QR_ADDRESS):8787" ;; esac; }
+pair() { echo "$(where)#$(get $SETTINGS QR_KEY)"; }
+# with PROFILE: also start those containers from now on
+with() {
+  profiles=$(get .env COMPOSE_PROFILES)
+  case ",$profiles," in *,"$1",*) ;; *) put .env COMPOSE_PROFILES "${profiles:+$profiles,}$1" ;; esac
+}
 page() {
   at=$(get .env QR_ADMIN)
   url="http://${at:-127.0.0.1:8788}/"
@@ -92,19 +100,37 @@ END
     ready
     compose build quick-reply
     compose run --rm --no-deps -T quick-reply python -m quickreply.chats /data/chats
-    profiles=$(get .env COMPOSE_PROFILES)
-    case ",$profiles," in *,chats,*) ;; *) put .env COMPOSE_PROFILES "${profiles:+$profiles,}chats" ;; esac
+    with chats
     compose up -d
     compose restart quick-reply
     echo "Connect them under Accounts at $(page)"
+    ;;
+  cloudflare)
+    ready
+    printf 'The public address you chose, such as https://reply.example.com: '
+    read -r address
+    address=${address%/}
+    case $address in https://?*) ;; *) die "It must start with https://" ;; esac
+    printf "The tunnel's token (it won't show as you paste): "
+    [ ! -t 0 ] || stty -echo
+    read -r token
+    [ ! -t 0 ] || { stty echo; echo; }
+    [ -n "$token" ] || die "The token is the long code at the end of the command Cloudflare shows."
+    put .env CLOUDFLARE_TOKEN "$token"
+    put $SETTINGS QR_ADDRESS "$address"
+    with cloudflare
+    compose up -d --build
+    compose restart quick-reply
+    echo "In Cloudflare, point the tunnel at http://quick-reply:8787. Then pair again with:"
+    pair
     ;;
   stop) compose stop ;;
   restart) ready; compose up -d --force-recreate quick-reply ;;
   status)
     ready
     if in_docker; then compose ps; fi
-    if curl -fsS -m 3 "http://$(get $SETTINGS QR_ADDRESS):8787/health" > /dev/null 2>&1; then echo "Answering at $(get $SETTINGS QR_ADDRESS):8787"
-    else die "Not answering at $(get $SETTINGS QR_ADDRESS):8787"; fi
+    if curl -fsS -m 5 "$(where)/health" > /dev/null 2>&1; then echo "Answering at $(where)"
+    else die "Not answering at $(where)"; fi
     ;;
   logs) compose logs -f --tail 100 ;;
   update) ready; compose pull --ignore-buildable; compose build --pull; compose up -d ;;

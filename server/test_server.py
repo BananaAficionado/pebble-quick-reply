@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from nacl.bindings import crypto_secretbox, crypto_secretbox_open
 
-from quickreply.__main__ import handler, run
+from quickreply.__main__ import handler, run, begin
 from quickreply.demo import Demo
 from quickreply import admin, chats
 from quickreply.matrix import Bridge, Chats, Matrix
@@ -349,6 +349,12 @@ class IMessages(unittest.TestCase):
                          ("POST", "/api/v1/chat/query"): {"data": [self.chat, group]}})
         self.assertEqual([(t.name == "Hike", t.group) for t in im.threads()], [(False, False), (True, True)])
 
+    def test_what_messages_filters_is_left_out_unless_wanted(self):
+        im = self.start({("GET", "/api/v1/contact"): {"data": []}, ("POST", "/api/v1/chat/query"): {"data": [
+            dict(self.chat, isFiltered=False), dict(self.chat, guid="codes", isFiltered=True)]}})
+        self.assertEqual([t.raw_id for t in im.threads()], [self.chat["guid"]])
+        self.assertEqual(len(IMessage(im._url, "secret", filtered=True).threads()), 2)
+
     def test_the_latest_chats_are_listed_wherever_they_are(self):
         chats = [dict(self.chat, guid="c%d" % i, lastMessage=dict(self.chat["lastMessage"], guid="m%d" % i, dateCreated=i * 1000))
                  for i in range(1, 38)] + [dict(self.chat, guid="empty", lastMessage=None)]
@@ -652,6 +658,26 @@ class ManagementPage(unittest.TestCase):
 
     def sign_in(self):
         self.assertEqual(self.call("setup", {"code": admin.setup_code(KEY), "password": self.PASSWORD})[0], 200)
+
+    def test_a_server_without_the_setup_command_sets_itself_up(self):
+        path = os.path.join(self.folder.name, "new.env")
+        settings = Settings(path, {"QR_PASSWORD": "from the app's form", "QR_ADDRESS": "https://reply.example.com"})
+        begin(settings)
+        first = settings.all()
+        self.assertEqual((len(first["QR_KEY"]), first["QR_DEMO"]), (64, "1"))
+        self.assertTrue(admin.Doors(settings).knows("from the app's form"))
+        self.assertNotIn("from the app's form", Path(path).read_text())
+        begin(settings)
+        self.assertEqual(settings.all(), first)
+        with self.assertRaises(SystemExit):
+            begin(Settings(os.path.join(self.folder.name, "short.env"), {"QR_PASSWORD": "short"}))
+
+    def test_through_cloudflare(self):
+        self.sign_in()
+        self.assertEqual(self.call("save_basics", {"address": "https://reply.example.com/", "timezone": "UTC"})[0], 200)
+        self.assertEqual(self.call("pairing_code")[1]["code"], "https://reply.example.com#" + KEY)
+        self.assertEqual(self.call("save_basics", {"address": "http://reply.example.com", "timezone": "UTC"})[0], 400)
+        self.assertEqual(self.call("state", Cf_Ray="abc")[0], 403)
 
     def test_nothing_works_before_signing_in(self):
         for name in admin.ACTIONS:

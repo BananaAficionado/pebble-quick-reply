@@ -4,6 +4,7 @@ var secure = require('./secure');
 var defaults = require('./defaults');
 
 var UNREACHABLE = "Can't reach the server. Is Tailscale on?";
+var UNREACHABLE_ONLINE = "Can't reach the server. In the Pebble app, allow Quick Reply its address.";
 var ROW = '\x1e', FIELD = '\x1f';
 var MAX_BYTES = 6000;
 var NAMES = { imessage: 'iMessage', gmail: 'Gmail', whatsapp: 'WhatsApp', messenger: 'Messenger', demo: 'Demo', test: 'Test' };
@@ -36,10 +37,13 @@ function sendLook() {
 // Tells one opening of the app from the next, so a test message goes when the app closes.
 var OPENING = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
+function isPaired() { return !!settings().url && secure.validKey(settings().key); }
+var toldSetup = false;
+
 // Every request goes through here, so nothing leaves the phone unencrypted.
 function request(body, timeout, done) {
   var s = settings();
-  if (!s.url || !secure.validKey(s.key)) return done('Set up Quick Reply in the Pebble app');
+  if (!isPaired()) return done('Not set up yet. Follow the steps in its settings.');
   body.opening = OPENING;
   var sealed = secure.seal(s.key, body);
   var xhr = new XMLHttpRequest();
@@ -63,7 +67,7 @@ function request(body, timeout, done) {
     else finish(answer.body.error);
   };
   xhr.onerror = xhr.ontimeout = function () {
-    finish(UNREACHABLE);
+    finish(s.url.indexOf('https:') ? UNREACHABLE : UNREACHABLE_ONLINE);
   };
   try { xhr.send(sealed.wire); } catch (e) { xhr.onerror(); }
 }
@@ -126,7 +130,7 @@ function seen() { return stored('seen', []); }
 function watchForNew(seq, wait) {
   request({ op: 'newest', seen: seen(), wait: wait, opened: !popupShown }, (wait + 25) * 1000, function (error, r) {
     // Tailscale or the phone's network may still be waking up.
-    if (error === UNREACHABLE && !popupShown && ++openTries < 5) {
+    if ((error === UNREACHABLE || error === UNREACHABLE_ONLINE) && !popupShown && ++openTries < 5) {
       return setTimeout(function () { watchForNew(seq, wait); }, 700 * openTries);
     }
     if (error) return answer('popup', seq, '', error);
@@ -169,9 +173,19 @@ function locate(wanted) {
 var openTries = 0;
 var newestShown = 0;
 
+// Says so on the watch, until a pairing code is saved.
+function needsSetup(seq) {
+  toldSetup = true;
+  send({ CMD: 'setup', SEQ: seq, ID: '' });
+}
+
 var commands = {
-  newest: function (seq) { watching = true; watchForNew(seq, 10); },
+  newest: function (seq) {
+    if (!isPaired()) return needsSetup(seq);
+    watching = true; watchForNew(seq, 10);
+  },
   threads: function (seq) {
+    if (!isPaired()) return needsSetup(seq);
     request({ op: 'threads' }, 25000, function (error, r) {
       if (error) return answer('threads', seq, '', error);
       locate(r.locate);
@@ -233,7 +247,7 @@ Pebble.addEventListener('configmessage', function (e) {
   var m = e.data || {};
   var s = settings();
   settingsUntil = Date.now() + 5 * 60000;
-  if (m.type === 'load') return e.respond({ url: s.url, look: look() });
+  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look() });
   if (m.type === 'look') {
     save({ look: { dark: !!m.dark, accent: String(m.accent) } });
     sendLook();
@@ -246,11 +260,15 @@ Pebble.addEventListener('configmessage', function (e) {
     });
   }
   if (m.type !== 'save') return;
-  // "address:port#key", as the server's setup.sh prints it.
-  var code = String(m.code).replace(/\s+/g, '').match(/^(?:http:\/\/)?([^\/#]+)\/?#([0-9a-fA-F]{64})$/);
+  // "address:port#key", or "https://address#key" through Cloudflare.
+  var code = String(m.code).replace(/\s+/g, '').match(/^(https?:\/\/)?([^\/#]+)\/?#([0-9a-fA-F]{64})$/i);
   if (!code) return e.respond({ message: "That isn't a whole pairing code. Copy all of it, from the address to the end." });
-  save({ url: 'http://' + code[1], key: code[2].toLowerCase() });
+  save({ url: (/^https/i.test(code[1]) ? 'https://' : 'http://') + code[2], key: code[3].toLowerCase() });
   request({ op: 'threads' }, 20000, function (error, r) {
+    if (!error && toldSetup) {
+      toldSetup = false;
+      send({ CMD: 'ready', SEQ: 0, ID: '' });  // The watch starts afresh.
+    }
     e.respond({ ok: !error, message: error || 'Connected and encrypted: ' + r.threads.length + ' conversations.' });
   });
 });

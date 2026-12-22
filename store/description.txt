@@ -1,0 +1,27 @@
+SETUP NEEDED: this app does nothing on its own. It needs a free server that you run at home, and about 30 minutes to set up.
+
+Answer iPhone messages from your Pebble. A message opens on the watch, you pick a suggested reply or dictate one, and it's sent.
+
+iPhones don't let watches answer messages. Quick Reply works around that with your own server, so your messages stay on your own hardware.
+
+WHAT YOU NEED
+- An iPhone with iOS 27. On older versions, only Messages can open the app by itself.
+- A computer that stays on, such as a home server, NAS or Mac.
+- Tailscale (free) or a Cloudflare Tunnel (free), so your phone can reach it.
+- For iMessage: a Mac that stays on, with BlueBubbles.
+
+HOW TO SET IT UP
+1. Start the server: github.com/BananaAficionado/pebble-quick-reply
+2. Connect your iPhone to it.
+3. Open Quick Reply's settings in the Pebble app and paste the pairing code.
+4. Make the iPhone shortcut that opens the app when a message arrives. The settings page shows how.
+
+WORKS WITH
+iMessage, WhatsApp, Messenger and Gmail. This is an early version, and replying is still being tested on each. WhatsApp and Messenger have no official way to do this: it's against Meta's terms, and your account could be locked or banned. Read the guide first.
+
+PRIVATE
+Everything between phone and server is encrypted. Suggested replies come from an AI model on your own computer. The server doesn't store your messages; the optional WhatsApp and Messenger add-on keeps them for 7 days.
+
+ON ANDROID you don't need this. The Pebble app can already reply there.
+
+Open source, MIT licence. Not made or endorsed by Pebble, Apple or Meta.

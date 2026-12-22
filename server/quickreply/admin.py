@@ -107,7 +107,7 @@ class Doors:
             raise Wrong("This server already has a password.", 403)
         expected = setup_code(self._settings.all().get("QR_KEY", ""))
         if not self._attempt(lambda: hmac.compare_digest(code.strip().lower().encode(), expected.encode())):
-            raise Wrong("That isn't the setup code. Run ./quick-reply admin on the server to see it.", 403)
+            raise Wrong("That isn't the setup code. It is in the server's log, and ./quick-reply admin prints it.", 403)
         self.choose(password)
 
     def enter(self):
@@ -180,6 +180,7 @@ class Page:
             accounts[name] = {"where": env.get(needs["where"], ""), "saved": bool(env.get(needs["secret"])),
                               "on": name in running, "ok": name in running and name not in offline,
                               "error": errors.get(name, "")}
+        accounts["imessage"]["filtered"] = env.get("QR_FILTERED") == "1"
         for name in CHATS:
             accounts[name] = {"ready": bool(env.get("QR_MATRIX_URL")), "on": name in running,
                               "ok": name in running and name not in offline, "error": errors.get(name, ""),
@@ -203,7 +204,10 @@ class Page:
         env = self._env()
         if not env.get("QR_ADDRESS"):
             raise Wrong("The server's address isn't set. Add it in Settings.")
-        return {"code": "%s:%s#%s" % (env["QR_ADDRESS"], env.get("QR_PUBLIC_PORT") or 8787, env["QR_KEY"])}
+        address = env["QR_ADDRESS"]
+        if not address.startswith("https://"):
+            address += ":%s" % (env.get("QR_PUBLIC_PORT") or 8787)
+        return {"code": "%s#%s" % (address, env["QR_KEY"])}
 
     def new_key(self, password="", **_):
         self._confirm(password)
@@ -236,6 +240,9 @@ class Page:
         state = self._apply({needs["where"]: where, needs["secret"]: secret, "QR_DEMO": "0"},
                             "Connected %s" % ("iMessage" if name == "imessage" else "Gmail"))
         return dict(state, message="Connected. Found %d recent conversation%s." % (found, "" if found == 1 else "s"))
+
+    def show_filtered(self, on=False, **_):
+        return self._apply({"QR_FILTERED": "1" if on else "0"}, "Changed which iMessage chats are shown")
 
     def remove_account(self, name="", **_):
         if name not in ACCOUNTS:
@@ -421,9 +428,9 @@ class Page:
         return ZoneInfo(name) if name else None
 
     def save_basics(self, address="", timezone="", **_):
-        address, timezone = address.strip(), timezone.strip()
-        if not re.fullmatch(r"[A-Za-z0-9.-]+", address):
-            raise Wrong("Enter only the address, such as 100.x.y.z")
+        address, timezone = address.strip().rstrip("/"), timezone.strip()
+        if not re.fullmatch(r"(https://)?[A-Za-z0-9.-]+", address):
+            raise Wrong("Enter only the address, such as 100.x.y.z, or https://reply.example.com for Cloudflare.")
         try:
             ZoneInfo(timezone)
         except Exception:
@@ -480,6 +487,10 @@ def handler(host):
             return found.value if found else ""
 
         def _known_name(self):
+            # A tunnel pointed at the wrong port would put this page on the internet.
+            if self.headers.get("Cf-Ray") and host.settings.all().get("QR_ADMIN_CLOUDFLARE") != "1":
+                self._json(403, {"error": "This page doesn't answer through Cloudflare. Point the tunnel at port 8787, not 8788."})
+                return False
             if reachable_name(self.headers.get("Host", ""), host.settings):
                 return True
             self._json(403, {"error": "Open this page by the server's address, or add its name to QR_ADMIN_NAMES."})

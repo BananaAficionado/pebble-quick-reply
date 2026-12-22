@@ -1,0 +1,33 @@
+resources:
+  limits:
+    cpus: 2.0
+    memory: 512
+TZ: Etc/UTC
+quick_reply:
+  password: only-for-this-test
+  address: https://reply.example.com
+  ollama_url: http://192.0.2.10:30068
+  ollama_model: qwen3:1.7b
+  additional_envs:
+    - name: QR_POLL_SECONDS
+      value: '120'
+network:
+  web_port:
+    bind_mode: published
+    port_number: 8080
+  phone_port:
+    bind_mode: published
+    port_number: 8081
+  networks: []
+run_as:
+  user: 1000
+  group: 1000
+ix_volumes:
+  data: /opt/tests/mnt/quick-reply/data
+storage:
+  data:
+    type: ix_volume
+    ix_volume_config:
+      dataset_name: data
+      create_host_path: true
+  additional_storage: []

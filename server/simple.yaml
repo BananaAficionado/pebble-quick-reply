@@ -1,0 +1,41 @@
+# Quick Reply in one file, for TrueNAS (Install via YAML), Portainer, Synology and the like, or on its own:
+#   docker compose -f simple.yaml up -d
+# Then open http://THIS-COMPUTER:8788 and sign in with the password below. The rest is done there.
+# WhatsApp and Messenger need the full setup: see the README.
+services:
+  quick-reply:
+    image: ghcr.io/bananaaficionado/pebble-quick-reply:latest
+    restart: unless-stopped
+    environment:
+      # Choose one of at least 10 characters. You can change it on the page later.
+      QR_PASSWORD: ""
+      # This computer's Tailscale address, such as 100.x.y.z. Or https://… through Cloudflare.
+      QR_ADDRESS: ""
+      TZ: Etc/UTC
+      OLLAMA_URLS: http://ollama:11434
+      OLLAMA_MODEL: qwen3:1.7b
+    # Never forward these on your router. To answer on Tailscale only, put its address in front: "100.x.y.z:8787:8787"
+    ports: ["8787:8787", "8788:8788"]
+    volumes: ["data:/data"]
+    mem_limit: 256m
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Suggests the replies. Take this out if you already run Ollama, and put its address in OLLAMA_URLS.
+  # The page downloads the model, under Suggestions.
+  ollama:
+    image: ollama/ollama:0.40.19
+    restart: unless-stopped
+    mem_limit: 8g
+    cpus: 4
+    environment:
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: 1h
+      OLLAMA_NO_CLOUD: "1"
+    volumes: ["ollama:/root/.ollama"]
+
+volumes:
+  data:
+  ollama:

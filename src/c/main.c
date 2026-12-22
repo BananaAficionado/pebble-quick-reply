@@ -125,8 +125,11 @@ static void on_message(const char *cmd, uint32_t seq, const char *id, const char
   if (!strcmp(cmd, "ready")) {
     if (s_ready_timer) app_timer_cancel(s_ready_timer);
     s_ready_timer = NULL;
+    setup_window_remove();
     if (g_popup) comm_request("newest", "", NULL);
     else inbox_refresh();
+  } else if (!strcmp(cmd, "setup")) {
+    setup_window_push();
   } else if (!strcmp(cmd, "look")) {
     Table look = {0};
     table_parse(&look, data);

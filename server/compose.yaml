@@ -43,6 +43,20 @@ services:
     environment: {OLLAMA_HOST: "http://ollama:11434"}
     entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-qwen3:1.7b}"]
 
+  # A way in from anywhere without Tailscale: ./quick-reply cloudflare turns this on. In Cloudflare, point
+  # the tunnel at http://quick-reply:8787. Never at 8788, the management page.
+  cloudflare:
+    profiles: [cloudflare]
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    command: [tunnel, --no-autoupdate, run]
+    environment: {TUNNEL_TOKEN: "${CLOUDFLARE_TOKEN:-}"}
+    depends_on: [quick-reply]
+    mem_limit: 256m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   # WhatsApp and Messenger: ./quick-reply chats turns these on. They are mautrix's own bridges, which
   # sign in as a linked device, and a private Matrix server that has no way to the internet.
   matrix:

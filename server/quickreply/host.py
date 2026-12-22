@@ -30,7 +30,7 @@ def connectors(env):
         out.append(Gmail(env["GMAIL_ADDRESS"], env["GMAIL_APP_PASSWORD"]))
     if env.get("BLUEBUBBLES_URL") and env.get("BLUEBUBBLES_PASSWORD"):
         from .imessage import IMessage
-        out.append(IMessage(env["BLUEBUBBLES_URL"], env["BLUEBUBBLES_PASSWORD"]))
+        out.append(IMessage(env["BLUEBUBBLES_URL"], env["BLUEBUBBLES_PASSWORD"], env.get("QR_FILTERED") == "1"))
     for name in ("whatsapp", "messenger"):
         if env.get("QR_MATRIX_URL") and env.get("QR_" + name.upper()) == "1":
             from .matrix import Chats

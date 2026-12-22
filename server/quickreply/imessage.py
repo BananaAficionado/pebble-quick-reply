@@ -25,10 +25,11 @@ def _key(address):
 class IMessage:
     name = "imessage"
 
-    def __init__(self, url, password):
+    def __init__(self, url, password, filtered=False):
         self._url = url.rstrip("/")
         self._password = password
         self._names = None
+        self._filtered = filtered  # Whether to list what Messages itself keeps apart.
 
     def _call(self, method, path, body=None, timeout=6, **query):
         query["password"] = self._password
@@ -77,7 +78,7 @@ class IMessage:
             page = self._call("POST", "chat/query", {
                 "limit": PAGE, "offset": len(chats), "with": ["lastMessage"], "sort": "lastmessage"}) or []
             chats += page
-        chats = sorted((c for c in chats if c.get("lastMessage")), key=lambda c: -(c["lastMessage"].get("dateCreated") or 0))
+        chats = sorted((c for c in chats if c.get("lastMessage") and (self._filtered or not c.get("isFiltered"))), key=lambda c: -(c["lastMessage"].get("dateCreated") or 0))
         out = []
         for chat in chats[:LATEST]:
             last = chat["lastMessage"]
