@@ -26,6 +26,7 @@ void fx_stop(Fx *fx);
 
 static inline int fx_mix(int from, int to, int p) { return from + (to - from) * p / 1000; }
 
-// Three dots bobbing in turn. Call again with the next phase about every 90 ms.
+// Three dots that pop in one after another, then bob in turn. Call again with the next phase about
+// every 90 ms. The first dot comes at phase 1, and nothing is drawn before it.
 void fx_dots(GContext *ctx, GPoint center, GColor color, int phase);
 #define FX_DOTS_MS (90 * FX_SLOW)

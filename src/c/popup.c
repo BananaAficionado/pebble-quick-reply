@@ -299,6 +299,7 @@ static void load(Window *window) {
   layer_add_child(root, s_hint);
   s_open = s_error_in = 0;
   s_error[0] = 0;
+  s_dots = 0;
   next_dots(NULL);
 }
 

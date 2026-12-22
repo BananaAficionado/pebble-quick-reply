@@ -5,9 +5,10 @@
 **Answer iPhone messages from a Pebble Time, Time 2 or Round 2.** A message opens on the watch like a normal
 notification. Pick a suggested reply or dictate one, and it's sent.
 
-![A message, its suggested replies, the send screen and the inbox](docs/screens.png)
-
-![The same on a Pebble Time and a Time 2](docs/time.png)
+<p align="center">
+<img src="docs/demo.gif" width="300" alt="A message opens on the watch. Three dots appear, then three suggested replies type themselves in. One is picked and sent. For the next message, a reply is dictated and sent.">
+<br><sub>A suggested reply, then a dictated one. Recorded in the Pebble emulator with made-up messages.</sub>
+</p>
 
 - **Replies that fit.** A small AI model on your own server suggests three. It uses your calendar and
   the weather only when the message is about them.

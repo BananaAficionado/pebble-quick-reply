@@ -98,7 +98,7 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
   if (!letters) {
     // Each row's dots follow the ones above, so they ripple down the screen.
     fx_dots(ctx, grect_center_point(&b), menu_cell_layer_is_highlighted(cell) ? g_look.on_accent : g_look.accent_text,
-            s_dots + 8 - index->row * 2);
+            s_dots - index->row);
     return;
   }
   const char *text = row_text(index->row);
@@ -185,6 +185,7 @@ static void menu_load(Window *window) {
   layer_add_child(root, menu_layer_get_layer(s_menu));
   s_waiting = g_suggesting;
   s_typing = false;
+  s_dots = 0;
   start_dots();
 }
 
@@ -325,7 +326,10 @@ static void step(int *value, int p) {
   layer_mark_dirty(s_confirm_layer);
 }
 static void on_grow(int p) { step(&s_grow, p); }
-static void on_bubble(int p) { step(&s_bubble, p); }
+static void on_bubble(int p) {
+  if (s_bubble < 1000 && p >= 1000) s_dots = 0;  // They come in once the bubble has formed.
+  step(&s_bubble, p);
+}
 static void on_fly(int p) { step(&s_fly, p); }
 static void on_result_in(int p) { step(&s_result_in, p); }
 

@@ -51,7 +51,8 @@ void fx_dots(GContext *ctx, GPoint center, GColor color, int phase) {
   static const int8_t lift[] = {0, 3, 5, 3, 0, 0, 0, 0};
   graphics_context_set_fill_color(ctx, color);
   for (int i = 0; i < 3; i++) {
-    int up = lift[(phase + 8 - i * 2) % 8];
-    graphics_fill_circle(ctx, GPoint(center.x + (i - 1) * 11, center.y + 1 - up), 3);
+    int age = phase - 1 - i * 2;  // Each dot's own clock, two steps behind the one before.
+    if (age < 0) return;
+    graphics_fill_circle(ctx, GPoint(center.x + (i - 1) * 11, center.y + 1 - lift[age % 8]), age ? 3 : 2);
   }
 }
