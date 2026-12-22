@@ -52,3 +52,4 @@ data/
 !.env.example
 .venv
 __pycache__
+tuning/trained/
