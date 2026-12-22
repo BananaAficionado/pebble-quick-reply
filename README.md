@@ -81,6 +81,9 @@ Pebble app.
 5. Tap **ⓘ**, then **Privacy**, and turn on **Allow Running When Locked**.
 6. Tap **▶** once and choose **Always Allow** if asked.
 
+To check it, press **Send a test** on the management page's **Phone** section, then **▶** on the shortcut. A
+made-up message opens on the watch, and the page shows when it arrives and when you answer.
+
 Then mute those messaging apps under **Notifications** in the Pebble app, so each message shows once. The
 management page and Quick Reply's settings have the full steps, with help for when it doesn't work.
 

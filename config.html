@@ -18,7 +18,7 @@
   button { margin-top: 12px; width: 100%; padding: 14px; font: inherit; font-weight: 600; color: #fff; background: var(--blue); border: 0; border-radius: 10px; }
   button:disabled { opacity: .5; }
   code { font-size: 15px; } .dim { color: var(--dim); font-size: 15px; } section > :last-child { margin-bottom: 0; }
-  #status { margin: 12px 0 0; } #status:empty, #paired:empty { display: none; }
+  #status { margin: 12px 0 0; } #tested { margin: 12px 0 0; } #status:empty, #paired:empty, #tested:empty { display: none; }
   input[type=checkbox] { width: 22px; height: 22px; margin: 0 8px 0 0; vertical-align: -5px; }
   #accents { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
   #accents button { width: 44px; height: 44px; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 50%; }
@@ -36,6 +36,12 @@
   <input id="code" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="100.x.y.z:8787#...">
   <button id="save" disabled>Pair</button>
   <p id="status" role="status">Connecting to the app…</p>
+</section>
+<section>
+  <h2>Send a test message</h2>
+  <p class="dim">A made-up message, to try the watch. Your answer isn’t sent to anyone.</p>
+  <button id="test" disabled>Send a test</button>
+  <p id="tested" class="dim" role="status"></p>
 </section>
 <section>
   <h2>Look</h2>
@@ -66,7 +72,7 @@
   </ol>
   <h3>Try it</h3>
   <ol>
-    <li>Tap <b>▶</b>. Quick Reply should open on the watch. If the iPhone asks for permission, choose <b>Always Allow</b>.</li>
+    <li>On the server’s management page, press <b>Send a test</b> under <b>Phone</b>. Then tap <b>▶</b> on the shortcut. The test should open on the watch. If the iPhone asks for permission, choose <b>Always Allow</b>.</li>
     <li>Tap back. It saves by itself.</li>
     <li>In the Pebble app, open <b>Notifications</b> and mute the same messaging apps, so each message shows once. They still alert you on the iPhone.</li>
     <li>Lock the iPhone and have someone message you.</li>
@@ -114,6 +120,7 @@
     Pebble.sendMessage('pkjs', { type: 'load' }).then(function (s) {
       $('paired').textContent = s.url ? 'Paired with ' + s.url.replace('http://', '') + '.' : '';
       $('save').disabled = false;
+      $('test').disabled = !s.url;
       if (s.look) {
         $('dark').checked = s.look.dark;
         $('dark').disabled = false;
@@ -123,11 +130,21 @@
       say('');
     });
   });
+  $('test').onclick = function () {
+    $('test').disabled = true;
+    $('tested').textContent = 'Sending…';
+    Pebble.sendMessage('pkjs', { type: 'test' }).then(function (r) {
+      $('tested').textContent = r.message;
+    }, function () {
+      $('tested').textContent = "The app didn't answer. Open Quick Reply on the watch and try again.";
+    }).then(function () { $('test').disabled = false; });
+  };
   $('save').onclick = function () {
     say('Testing…');
     $('save').disabled = true;
     Pebble.sendMessage('pkjs', { type: 'save', code: $('code').value }).then(function (r) {
       say(r.message, r.ok ? 'good' : 'bad');
+      if (r.ok) $('test').disabled = false;
     }, function () {
       say("The app didn't answer. Open it on the watch and try again.", 'bad');
     }).then(function () { $('save').disabled = false; });

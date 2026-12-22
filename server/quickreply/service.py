@@ -84,6 +84,11 @@ class Service:
     def unread(self, thread):
         return thread.unread and self._read.get(thread.id) != thread.last_id and (thread.id, thread.last_id) not in self._answered
 
+    def refresh(self):
+        """Looks at every service again the next time anyone asks."""
+        with self._lock:
+            self._listed_at = 0
+
     def opened(self):
         """Someone's watch just opened the popup."""
         for c in self._connectors.values():

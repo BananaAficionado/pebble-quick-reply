@@ -120,6 +120,12 @@ static void on_message(const char *cmd, uint32_t seq, const char *id, const char
     table_free(&look);
     apply_look();
   } else if (!strcmp(cmd, "popup")) {
+    // A test sent from the settings page while the list is open.
+    if (!g_popup) {
+      if (!data[0] || window_stack_get_top_window() != s_window) return;
+      g_popup = true;
+      popup_window_push();
+    }
     popup_window_message(data, error);
   } else if (!strcmp(cmd, "threads") && s_menu) {
     s_offline[0] = 0;

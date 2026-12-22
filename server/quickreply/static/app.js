@@ -213,6 +213,29 @@ function accountStatus(a) {
 const modelReady = () => state.servers.some((s) => s.up && s.models.includes(state.model));
 const paired = () => state.phone_seen && state.now - state.phone_seen < 86400;
 
+// A made-up message, and how far it has got.
+function trial() {
+  const error = problem(), told = el('p.small', { role: 'status', hidden: true });
+  const SAYS = {
+    sent: 'Waiting for the watch. Open Quick Reply on it, or tap ▶ on your iPhone shortcut. It waits for 10 minutes.',
+    shown: 'It’s on the watch. Now answer it.',
+    answered: 'Your answer came back. Everything from the watch to this server works.',
+  };
+  let round = 0;
+  const follow = async (now, mine) => {
+    while (mine === round) {
+      told.hidden = false;
+      told.textContent = now.step !== 'answered' && !now.left ? 'It timed out. Send another when you’re ready.' : SAYS[now.step];
+      if (now.step === 'answered' || !now.left) return;
+      await new Promise((r) => setTimeout(r, 1500));
+      if (!told.isConnected) return;
+      try { now = await call('test_step'); } catch (e) { return; }
+    }
+  };
+  return card('out', 'Send a test message', 'A made-up message, to try the watch. Your answer isn’t sent to anyone.', null,
+    el('.row', null, action('Send a test', 'main', async () => { follow(await call('send_test'), ++round); }, error)), told, error);
+}
+
 // The iPhone's part. config.html has the same steps, for the Pebble app.
 function opening() {
   const steps = (...items) => el('ol.steps', null, items.map((parts) => el('li', null, [parts].flat().map((p, i) => (i % 2 ? el('b', null, p) : p)))));
@@ -233,7 +256,7 @@ function opening() {
       ['If you see ', 'Confirm Before Run', ', turn it off too, or the iPhone asks you every time.'],
       ['Tap ', 'ⓘ', ', then ', 'Privacy', ', and turn on ', 'Allow Running When Locked', '.'])),
     part('Try it', steps(
-      ['Tap ', '▶', '. Quick Reply should open on the watch. If the iPhone asks for permission, choose ', 'Always Allow', '.'],
+      ['Press ', 'Send a test', ' on this page, then tap ', '▶', ' on the shortcut. The test should open on the watch. If the iPhone asks for permission, choose ', 'Always Allow', '.'],
       ['Tap back. It saves by itself.'],
       ['In the Pebble app, open ', 'Notifications', ' and mute the same messaging apps, so each message shows once. They still alert you on the iPhone.'],
       ['Lock the iPhone and have someone message you.'])),
@@ -296,6 +319,7 @@ const pages = {
           box, error),
         card('settings', 'Lost a phone?', 'Make a new code to lock it out. You’ll need to pair again.', null,
           el('.row', null, action('Make a new code…', '', () => { renew.hidden = false; pass.input.focus(); })), renew)),
+      trial(),
       opening(),
     ];
   },

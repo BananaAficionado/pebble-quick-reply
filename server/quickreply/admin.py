@@ -187,7 +187,7 @@ class Page:
         return {
             "version": __version__, "uptime": int(time.time() - host.started),
             "address": env.get("QR_ADDRESS", ""), "timezone": env.get("QR_TIMEZONE", ""),
-            "demo": env.get("QR_DEMO") == "1", "accounts": accounts, "conversations": len(threads),
+            "demo": env.get("QR_DEMO") == "1", "accounts": accounts, "conversations": sum(t.service != "test" for t in threads),
             "phone_seen": host.phone_seen and int(host.phone_seen), "replies": host.replies,
             "model": env.get("OLLAMA_MODEL", ""), "servers": models, "pull": host.pull,
             "calendars": [urlsplit(u).hostname or "calendar" for u in listed(env.get("QR_CALENDARS"))],
@@ -319,6 +319,14 @@ class Page:
         if not self._host.service.arrive():
             raise Wrong("Turn the demo on first.")
         return self.state()
+
+    def send_test(self, **_):
+        self._host.send_test()
+        return self.test_step()
+
+    def test_step(self, **_):
+        trial = self._host.trial
+        return {"step": trial.step, "left": max(0, int(trial.sent_at + trial.LASTS - time.time()))}
 
     # Suggestions
 

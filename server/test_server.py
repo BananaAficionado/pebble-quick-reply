@@ -105,6 +105,28 @@ class Http(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.phone = Phone(self.url)
 
+    def test_a_test_message_goes_there_and_back(self):
+        host = Host(Settings(env={"QR_KEY": KEY}))
+        host.service._suggester = lambda n, m: ["Yes", "No", "Maybe"]
+        server, url = serve(handler(host))
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        phone, page = Phone(url), admin.Page(host, None)
+        self.assertEqual(phone.call(op="threads")[1]["threads"], [])
+        self.assertEqual(phone.call(op="test")[0], 200)
+        self.assertEqual(page.test_step()["step"], "sent")
+        thread = phone.call(op="newest", seen=[])[1]["thread"]
+        self.assertEqual((thread["service"], page.test_step()["step"]), ("test", "shown"))
+        self.assertEqual(phone.call(op="suggestions", id=thread["id"])[1]["suggestions"], ["Yes", "No", "Maybe"])
+        self.assertEqual(phone.call(op="reply", id=thread["id"], text="Yes", nonce="n")[1]["status"], "sent")
+        self.assertEqual((page.test_step()["step"], host.replies, page.state()["conversations"]), ("answered", 0, 0))
+        page.send_test()
+        again = phone.call(op="newest", seen=[thread["key"]])[1]["thread"]
+        self.assertNotEqual(again["key"], thread["key"])
+        host.trial.sent_at -= 601
+        host.service.refresh()
+        self.assertEqual((phone.call(op="threads")[1]["threads"], page.test_step()["left"]), ([], 0))
+
     def refused(self, wire):
         with self.assertRaises(urllib.error.HTTPError) as caught:
             self.phone.post(wire)

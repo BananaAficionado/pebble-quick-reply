@@ -21,6 +21,43 @@ ARRIVING = (
 )
 
 
+class Trial:
+    """One made-up message, sent on request to try everything out. The answer goes nowhere."""
+
+    name, LASTS = "test", 600
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._count, self._messages = 0, []
+        self.sent_at, self.step = 0, ""  # How far it got: sent, shown or answered.
+
+    def arrive(self):
+        with self._lock:
+            self._count += 1
+            self.sent_at, self.step = int(time.time()), "sent"
+            self._messages = [Message("test%d" % self._count, "This is a test. Did it reach your watch?", self.sent_at, who="Test")]
+
+    def reached(self, step):
+        if self.step and self.step != "answered":
+            self.step = step
+
+    def threads(self):
+        with self._lock:
+            if not self._messages or time.time() - self.sent_at > self.LASTS:
+                return []
+            last = self._messages[-1]
+            return [Thread(self.name, "test%d" % self._count, "Test message", last.text, last.ts, last.id, last.me, unread=not last.me)]
+
+    def messages(self, thread):
+        with self._lock:
+            return list(self._messages)
+
+    def send(self, thread, text):
+        with self._lock:
+            self._messages.append(Message("answer%d" % self._count, text, int(time.time()), True))
+        self.reached("answered")
+
+
 class Demo:
     name = "demo"
 

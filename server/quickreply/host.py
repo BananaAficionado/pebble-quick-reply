@@ -7,6 +7,7 @@ import urllib.request
 from collections import deque
 
 from . import context
+from .demo import Trial
 from .secure import Channel
 from .service import Service
 from .suggest import Ollama
@@ -53,6 +54,7 @@ class Host:
         self._events = deque(maxlen=100)
         self._lock = threading.Lock()
         self._models, self._models_at = [], 0
+        self.trial = Trial()
         self.service = None
         self.reload()
 
@@ -60,7 +62,7 @@ class Host:
         """Puts the settings into effect. Raises ValueError, changing nothing, if they can't be."""
         env = self.settings.all()
         channel = Channel(env.get("QR_KEY", "").strip().lower())
-        service = Service(connectors(env), suggester(env, self.phone_place), listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"),
+        service = Service(connectors(env) + [self.trial], suggester(env, self.phone_place), listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"),
                           int(env.get("QR_POLL_SECONDS") or 60))
         with self._lock:
             old, self.service, self.channel = self.service, service, channel
@@ -82,6 +84,11 @@ class Host:
     def events(self):
         with self._lock:
             return [dict(e) for e in reversed(self._events)]
+
+    def send_test(self):
+        self.trial.arrive()
+        self.service.refresh()
+        self.note("Sent a test message")
 
     @property
     def locating(self):

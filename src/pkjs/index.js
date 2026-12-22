@@ -6,7 +6,7 @@ var defaults = require('./defaults');
 var UNREACHABLE = "Can't reach the server. Is Tailscale on?";
 var ROW = '\x1e', FIELD = '\x1f';
 var MAX_BYTES = 6000;
-var NAMES = { imessage: 'iMessage', gmail: 'Gmail', whatsapp: 'WhatsApp', messenger: 'Messenger', demo: 'Demo' };
+var NAMES = { imessage: 'iMessage', gmail: 'Gmail', whatsapp: 'WhatsApp', messenger: 'Messenger', demo: 'Demo', test: 'Test' };
 
 // A value cut off half-written counts as none.
 function stored(name, otherwise) {
@@ -129,7 +129,8 @@ function watchForNew(seq, wait) {
     locate(r.locate);
     var t = r.thread;
     if (!t) {
-      if (!popupShown) answer('popup', seq, '', null, '');
+      // The settings page needs the app running, so it isn't told to close while that's open.
+      if (!popupShown && Date.now() > settingsUntil) answer('popup', seq, '', null, '');
       else setTimeout(function () { watchForNew(seq, 20); }, 1000);
       return;
     }
@@ -144,6 +145,8 @@ function watchForNew(seq, wait) {
   });
 }
 var popupShown = false;
+var watching = false;  // Opened by the phone, so new messages already come up by themselves.
+var settingsUntil = 0;
 
 // Tells the server roughly where the phone is, for the weather, if the server is set to follow it.
 // The place is rounded to about 10 km here, so the exact one never leaves the phone.
@@ -163,7 +166,7 @@ var openTries = 0;
 var newestShown = 0;
 
 var commands = {
-  newest: function (seq) { watchForNew(seq, 10); },
+  newest: function (seq) { watching = true; watchForNew(seq, 10); },
   threads: function (seq) {
     request({ op: 'threads' }, 25000, function (error, r) {
       if (error) return answer('threads', seq, '', error);
@@ -220,14 +223,23 @@ Pebble.addEventListener('ready', function () {
   send({ CMD: 'ready', SEQ: 0, ID: '' });
 });
 
+Pebble.addEventListener('webviewclosed', function () { settingsUntil = 0; });
+
 Pebble.addEventListener('configmessage', function (e) {
   var m = e.data || {};
   var s = settings();
+  settingsUntil = Date.now() + 5 * 60000;
   if (m.type === 'load') return e.respond({ url: s.url, look: look() });
   if (m.type === 'look') {
     save({ look: { dark: !!m.dark, accent: String(m.accent) } });
     sendLook();
     return e.respond({});
+  }
+  if (m.type === 'test') {
+    return request({ op: 'test' }, 20000, function (error) {
+      e.respond({ message: error || 'Sent. It should be on your watch in a few seconds.' });
+      if (!error && !watching) { watching = true; watchForNew(0, 10); }
+    });
   }
   if (m.type !== 'save') return;
   // "address:port#key", as the server's setup.sh prints it.

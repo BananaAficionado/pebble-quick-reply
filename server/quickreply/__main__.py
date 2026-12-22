@@ -100,10 +100,19 @@ def handler(host):
                 host.note(REFUSED[str(e)], bad=True)
                 return self._answer(403)
             host.phone_asked()
-            status, body = locate(host, request) if request.get("op") == "place" else run(host.service, request)
-            if request.get("op") in ("newest", "threads") and status == 200:
+            op, about_test = request.get("op"), str(request.get("id", "")).startswith("test-")
+            if op == "test":
+                host.send_test()
+                status, body = 200, {}
+            else:
+                status, body = locate(host, request) if op == "place" else run(host.service, request)
+            if status == 200 and ((op == "newest" and (body["thread"] or {}).get("service") == "test") or (op == "messages" and about_test)):
+                host.trial.reached("shown")
+            if op in ("newest", "threads") and status == 200:
                 body["locate"] = host.locating  # Only then does the phone look up where it is.
-            if request.get("op") == "reply" and status == 200:
+            if op == "reply" and status == 200 and about_test:
+                host.note("The test message was answered from the watch")
+            elif op == "reply" and status == 200:
                 sent = body["status"] == "sent"
                 host.replies += sent
                 host.note("Sent a reply" if sent else "A reply %s" % (
