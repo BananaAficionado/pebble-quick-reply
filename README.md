@@ -103,7 +103,8 @@ enter `http://127.0.0.1:11434` under **Suggestions**.
 
 </details>
 
-**3. Install the watch app.** On the iPhone, download `quick-reply.pbw` from the
+**3. Install the watch app.** On the iPhone, open its [page in the Pebble store](https://apps.repebble.com/3160ae8272a64c4c95c9cb3c) and add it.
+Searching the store won't find it yet. You can also download `quick-reply.pbw` from the
 [latest release](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest) and open it with the Pebble app: tap
 **Share**, then **Pebble**. To build it yourself instead, see [Develop](#develop).
 
