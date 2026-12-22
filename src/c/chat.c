@@ -1,7 +1,7 @@
 #include "ui.h"
 #include "touch.h"
 
-#define BAR FIT(48, 36, 30)
+#define BAR FIT(64, 54, 42)
 #define TOP (BAR + FIT(14, 8, 6))
 #define BOTTOM FIT(60, 8, 6)
 #define SIDE FIT(24, 6, 4)
@@ -71,6 +71,9 @@ static void draw_top(Layer *layer, GContext *ctx) {
   graphics_draw_text(ctx, g_chat.name, fonts_get_system_font(FONT_BODY_BOLD),
                      GRect(FIT(60, 8, 6), FIT(12, 1, 2), b.size.w - 2 * FIT(60, 8, 6), 30), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, NULL);
+  graphics_context_set_text_color(ctx, g_look.dim);
+  graphics_draw_text(ctx, service_name(g_chat.service), label_font(), GRect(0, FIT(37, 27, 21), b.size.w, 22),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
   graphics_context_set_stroke_color(ctx, g_look.bubble);
   graphics_draw_line(ctx, GPoint(0, b.size.h - 1), GPoint(b.size.w, b.size.h - 1));
 }

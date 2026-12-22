@@ -101,13 +101,17 @@ def handler(host):
                 return self._answer(403)
             host.phone_asked()
             op, about_test = request.get("op"), str(request.get("id", "")).startswith("test-")
+            opening = str(request.get("opening", ""))[:40]
+            if host.trial.closed(opening):
+                host.service.refresh()
             if op == "test":
                 host.send_test()
                 status, body = 200, {}
             else:
                 status, body = locate(host, request) if op == "place" else run(host.service, request)
-            if status == 200 and ((op == "newest" and (body["thread"] or {}).get("service") == "test") or (op == "messages" and about_test)):
-                host.trial.reached("shown")
+            if status == 200 and ((op == "newest" and (body["thread"] or {}).get("service") == "test") or (op == "messages" and about_test)
+                                  or (op == "threads" and any(t["service"] == "test" for t in body["threads"]))):
+                host.trial.reached("shown", opening)
             if op in ("newest", "threads") and status == 200:
                 body["locate"] = host.locating  # Only then does the phone look up where it is.
             if op == "reply" and status == 200 and about_test:

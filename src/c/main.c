@@ -27,13 +27,22 @@ static void show_status(const char *text, bool failed) {
 // One more row than there are conversations: refresh.
 static uint16_t row_count(MenuLayer *menu, uint16_t section, void *context) { return s_threads.count + 1; }
 
-static int16_t row_height(MenuLayer *menu, MenuIndex *index, void *context) { return FIT(72, 56, 44); }
+static int16_t row_height(MenuLayer *menu, MenuIndex *index, void *context) { return FIT(86, 74, 56); }
 
 GColor service_color(const char *service) {
   if (!strcmp(service, "imessage")) return GColorIslamicGreen;
   if (!strcmp(service, "whatsapp")) return GColorJaegerGreen;
   if (!strcmp(service, "messenger")) return GColorBlueMoon;
   return ACCENT;
+}
+
+const char *service_name(const char *service) {
+  const char *const names[][2] = {{"imessage", "iMessage"}, {"whatsapp", "WhatsApp"}, {"messenger", "Messenger"},
+                                  {"gmail", "Gmail"}, {"demo", "Demo"}, {"test", "Test"}};
+  for (unsigned i = 0; i < ARRAY_LENGTH(names); i++) {
+    if (!strcmp(service, names[i][0])) return names[i][1];
+  }
+  return service;
 }
 
 static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *context) {
@@ -51,8 +60,9 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
   bool unread = t[5][0] == '1';
   bool highlighted = menu_cell_layer_is_highlighted(cell);
   GFont font = fonts_get_system_font(unread ? FONT_BODY_BOLD : FONT_BODY);
-  char title[72];
-  snprintf(title, sizeof(title), "%s  %s", t[2], t[4]);
+  const char *title = t[2];
+  char from[40];
+  snprintf(from, sizeof(from), "%s · %s", service_name(t[1]), t[4]);
   // Round rows away from the middle are cut short by the edge.
   int left = FIT(44, 26, 22), side = FIT(highlighted ? 24 : 52, 26, 22), dot = 12;
   GRect box = GRect(left, FIT(4, 0, 0), b.size.w - left - FIT(44, 8, 6), 30);
@@ -65,8 +75,11 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
     graphics_context_set_fill_color(ctx, highlighted ? g_look.on_accent : service_color(t[1]));
     graphics_fill_circle(ctx, GPoint(dot, FIT(21, 17, 13)), FIT(5, 5, 4));
   }
+  graphics_draw_text(ctx, from, fonts_get_system_font(FONT_SMALL_BOLD),
+                     GRect(left, FIT(31, 26, 19), b.size.w - left - FIT(left, 8, 6), 22),
+                     GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
   graphics_draw_text(ctx, t[3], fonts_get_system_font(FONT_SMALL),
-                     GRect(side, FIT(36, 29, 22), b.size.w - side - FIT(side, 8, 6), 22),
+                     GRect(side, FIT(52, 46, 34), b.size.w - side - FIT(side, 8, 6), 22),
                      GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
 }
 
@@ -75,6 +88,7 @@ static void open_chat(int row) {
   t[5] = "0";  // Read now. The server remembers too.
   snprintf(g_chat.id, sizeof(g_chat.id), "%s", t[0]);
   snprintf(g_chat.name, sizeof(g_chat.name), "%s", t[2]);
+  snprintf(g_chat.service, sizeof(g_chat.service), "%s", t[1]);
   g_chat.can_reply = t[6][0] == '1';
   chat_window_push();
 }

@@ -7,6 +7,7 @@
 // Keeps the words clear of the arrow.
 #define RIGHT FIT(34, 22, 20)
 #define NAME_HEIGHT FIT(34, 34, 28)
+#define FROM_HEIGHT FIT(20, 20, 16)
 #define TIMEOUT_MS (3 * 60 * 1000)
 
 static Window *s_window;
@@ -119,13 +120,17 @@ static void draw_content(Layer *layer, GContext *ctx) {
     graphics_context_set_text_color(ctx, g_look.fore);
     graphics_draw_text(ctx, m[2], name_font(), GRect(SIDE - FIT(10, 0, 0), y, width + FIT(20, 0, 0), NAME_HEIGHT),
                        GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
-    y += NAME_HEIGHT + fx_mix(60, 0, s_open);
+    y += NAME_HEIGHT + fx_mix(30, 0, s_open);
+    char from[40];
+    snprintf(from, sizeof(from), "%s · %s", service_name(m[1]), m[4]);
+    graphics_context_set_text_color(ctx, g_look.dim);
+    graphics_draw_text(ctx, from, fonts_get_system_font(FONT_SMALL), GRect(SIDE, y, width, 22),
+                       GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
+    y += FROM_HEIGHT + fx_mix(30, 0, s_open);
+    graphics_context_set_text_color(ctx, g_look.fore);
     int h = s_body_height;
     graphics_draw_text(ctx, m[3], body_font(), GRect(SIDE, y, width, h + 8), GTextOverflowModeWordWrap,
                        TEXT_ALIGN, NULL);
-    graphics_context_set_text_color(ctx, g_look.dim);
-    graphics_draw_text(ctx, m[4], fonts_get_system_font(FONT_SMALL), GRect(SIDE, y + h + 8, width, 22),
-                       GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
   }
 
   int height = fx_mix(screen, BANNER, s_open);
@@ -177,6 +182,7 @@ static void reveal(const char *data) {
   const char **m = s_message.cell[0];
   snprintf(g_chat.id, sizeof(g_chat.id), "%s", m[0]);
   snprintf(g_chat.name, sizeof(g_chat.name), "%s", m[2]);
+  snprintf(g_chat.service, sizeof(g_chat.service), "%s", m[1]);
   g_chat.can_reply = m[5][0] == '1';
   table_free(&g_suggestions);
   g_suggesting = g_chat.can_reply;
@@ -184,7 +190,7 @@ static void reveal(const char *data) {
 
   GRect bounds = layer_get_bounds(window_get_root_layer(s_window));
   s_body_height = text_height(m[3], body_font(), bounds.size.w - SIDE - RIGHT);
-  int height = BANNER + 2 + NAME_HEIGHT + s_body_height + FIT(80, 40, 36);
+  int height = BANNER + 2 + NAME_HEIGHT + FROM_HEIGHT + s_body_height + FIT(60, 20, 18);
   if (height < bounds.size.h) height = bounds.size.h;
   layer_set_frame(s_content, GRect(0, 0, bounds.size.w, height));
   scroll_layer_set_content_size(s_scroll, GSize(bounds.size.w, height));

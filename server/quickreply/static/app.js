@@ -219,14 +219,16 @@ function trial() {
   const SAYS = {
     sent: 'Waiting for the watch. Open Quick Reply on it, or tap ▶ on your iPhone shortcut. It waits for 10 minutes.',
     shown: 'It’s on the watch. Now answer it.',
+    closed: 'The watch app was closed before you answered, so the test is gone. Send another when you’re ready.',
     answered: 'Your answer came back. Everything from the watch to this server works.',
   };
   let round = 0;
   const follow = async (now, mine) => {
     while (mine === round) {
       told.hidden = false;
-      told.textContent = now.step !== 'answered' && !now.left ? 'It timed out. Send another when you’re ready.' : SAYS[now.step];
-      if (now.step === 'answered' || !now.left) return;
+      const over = now.step === 'answered' || now.step === 'closed';
+      told.textContent = !over && !now.left ? 'It timed out. Send another when you’re ready.' : SAYS[now.step];
+      if (over || !now.left) return;
       await new Promise((r) => setTimeout(r, 1500));
       if (!told.isConnected) return;
       try { now = await call('test_step'); } catch (e) { return; }

@@ -19,6 +19,7 @@ GColor legible_on(GColor color);
 typedef struct {
   char id[ID_SIZE];
   char name[64];
+  char service[16];
   bool can_reply;
 } Chat;
 
@@ -49,6 +50,8 @@ void confirm_window_result(uint32_t seq, const char *error);
 void inbox_refresh(void);
 
 GColor service_color(const char *service);
+// The app a conversation is in, such as "WhatsApp".
+const char *service_name(const char *service);
 
 // The app acting as a notification: it opens on the latest message and closes after.
 extern bool g_popup;

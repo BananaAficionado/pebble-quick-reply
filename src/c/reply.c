@@ -211,7 +211,7 @@ static GRect s_box;
 // Finds the words' font and box, centred on the screen. Too slow to do for every frame.
 static void fit_text(GRect b) {
   const char *const fonts[] = {FONT_NAME, FONT_BODY, FONT_SMALL};
-  const int width = b.size.w - FIT(72, 44, 40), most = FIT(138, 124, 90);
+  const int width = b.size.w - FIT(72, 44, 40), most = FIT(122, 112, 80);
   GFont font = NULL;
   GSize size = GSizeZero;
   for (int i = 0; i < 3; i++) {
@@ -221,7 +221,7 @@ static void fit_text(GRect b) {
     if (size.h <= most) break;
   }
   if (size.h > most) size.h = most;
-  s_box = GRect((b.size.w - width) / 2, (b.size.h - size.h) / 2 - 4, width, size.h + 4);
+  s_box = GRect((b.size.w - width) / 2, (b.size.h - size.h) / 2 + FIT(2, 2, 0), width, size.h + 4);
   s_font = font;
 }
 
@@ -273,6 +273,10 @@ static void draw_confirm(Layer *layer, GContext *ctx) {
     graphics_draw_text(ctx, title, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
                        GRect(FIT(60, 10, 6), TITLE_Y - asides, b.size.w - 2 * FIT(60, 10, 6), 22), GTextOverflowModeTrailingEllipsis,
                        GTextAlignmentCenter, NULL);
+    char on[24];
+    snprintf(on, sizeof(on), "on %s", service_name(g_chat.service));
+    graphics_draw_text(ctx, on, fonts_get_system_font(FONT_SMALL), GRect(0, TITLE_Y + FIT(18, 18, 17) - asides, b.size.w, 22),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
     GRect button = send_button(b);
     button.origin.y += asides + gone;
     graphics_context_set_fill_color(ctx, g_look.on_accent);

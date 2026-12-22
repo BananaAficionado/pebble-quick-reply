@@ -33,10 +33,14 @@ function sendLook() {
   send({ CMD: 'look', SEQ: 0, ID: '', DATA: pack([[look().dark ? '1' : '0', String(parseInt(look().accent, 16) || 0)]]) });
 }
 
+// Tells one opening of the app from the next, so a test message goes when the app closes.
+var OPENING = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
 // Every request goes through here, so nothing leaves the phone unencrypted.
 function request(body, timeout, done) {
   var s = settings();
   if (!s.url || !secure.validKey(s.key)) return done('Set up Quick Reply in the Pebble app');
+  body.opening = OPENING;
   var sealed = secure.seal(s.key, body);
   var xhr = new XMLHttpRequest();
   var finished = false;

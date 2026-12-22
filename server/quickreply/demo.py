@@ -29,17 +29,29 @@ class Trial:
     def __init__(self):
         self._lock = threading.Lock()
         self._count, self._messages = 0, []
-        self.sent_at, self.step = 0, ""  # How far it got: sent, shown or answered.
+        self.sent_at, self.step = 0, ""  # How far it got: sent, shown, answered or closed.
+        self._opening = ""  # Which opening of the watch app showed it.
 
     def arrive(self):
         with self._lock:
             self._count += 1
-            self.sent_at, self.step = int(time.time()), "sent"
+            self.sent_at, self.step, self._opening = int(time.time()), "sent", ""
             self._messages = [Message("test%d" % self._count, "This is a test. Did it reach your watch?", self.sent_at, who="Test")]
 
-    def reached(self, step):
-        if self.step and self.step != "answered":
+    def reached(self, step, opening=""):
+        self._opening = self._opening or opening
+        if self.step in ("sent", "shown"):
             self.step = step
+
+    def closed(self, opening):
+        """Removes it once the watch app that showed it has closed, which the next opening gives away."""
+        with self._lock:
+            if not (self._messages and opening and self._opening and opening != self._opening):
+                return False
+            self._messages = []
+            if self.step != "answered":
+                self.step = "closed"
+            return True
 
     def threads(self):
         with self._lock:

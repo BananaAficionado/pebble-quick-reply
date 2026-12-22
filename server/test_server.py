@@ -105,6 +105,22 @@ class Http(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.phone = Phone(self.url)
 
+    def test_a_test_message_goes_when_the_app_closes(self):
+        host = Host(Settings(env={"QR_KEY": KEY}))
+        server, url = serve(handler(host))
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        phone, page = Phone(url), admin.Page(host, None)
+        listed = lambda opening: [t["service"] for t in phone.call(op="threads", opening=opening)[1]["threads"]]
+        self.assertEqual(listed("a"), [])
+        page.send_test()
+        self.assertEqual((listed("b"), listed("b"), page.test_step()["step"]), (["test"], ["test"], "shown"))
+        self.assertEqual((listed("c"), page.test_step()["step"]), ([], "closed"))
+        page.send_test()
+        thread = phone.call(op="newest", seen=[], opening="d")[1]["thread"]
+        phone.call(op="reply", id=thread["id"], text="Yes", nonce="n", opening="d")
+        self.assertEqual((listed("d"), listed("e"), page.test_step()["step"]), (["test"], [], "answered"))
+
     def test_a_test_message_goes_there_and_back(self):
         host = Host(Settings(env={"QR_KEY": KEY}))
         host.service._suggester = lambda n, m: ["Yes", "No", "Maybe"]
