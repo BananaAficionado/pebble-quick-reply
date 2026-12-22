@@ -739,6 +739,18 @@ class ManagementPage(unittest.TestCase):
             self.assertFalse(self.call("chat_remove", {"name": "whatsapp"})[1]["accounts"]["whatsapp"]["on"])
         self.assertEqual(self.call("chat_start", {"name": "../x", "way": "qr"})[0], 400)
 
+    def test_every_kind_of_question_when_signing_in(self):
+        self.sign_in()
+        self.settings.save({"QR_MATRIX_URL": "http://127.0.0.1:9", "QR_MATRIX_TOKEN": "t", "QR_BRIDGE_SECRET": "s"})
+        picture = lambda kind, content: {"content": content, "info": {"mimetype": kind}}
+        asked = {"login_id": "L", "step_id": "S", "txn_id": "T", "type": "user_input", "user_input": {
+            "fields": [{"id": "mfatype", "type": "select", "name": "How", "default_value": "B", "options": [{"value": "A", "label": "App"}, {"value": "B", "label": "Text"}]}],
+            "attachments": [picture("image/png", "iVBORw0="), picture("audio/ogg", "T2dn"), picture("image/svg+xml", "PHN2Zz4="), picture("image/png", '"><script>')]}}
+        with mock.patch("quickreply.admin.Bridge.start", lambda b, way: asked):
+            shown = self.call("chat_start", {"name": "messenger", "way": "messenger-lite-android"})[1]
+        self.assertEqual(shown["pictures"], ["data:image/png;base64,iVBORw0="])
+        self.assertEqual((shown["fields"][0]["default_value"], shown["fields"][0]["options"][0]["label"]), ("B", "App"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -280,7 +280,11 @@ class Page:
                 shown["code"] = ""
         else:
             shown["url"] = part.get("url", "")
-            shown["fields"] = [{k: f.get(k) for k in ("id", "type", "name", "description", "options", "pattern")} for f in part.get("fields") or []]
+            shown["fields"] = [{k: f.get(k) for k in ("id", "type", "name", "description", "options", "default_value", "pattern")} for f in part.get("fields") or []]
+            # A captcha's picture. Only plain images: anything else could carry more than a picture.
+            shown["pictures"] = ["data:%s;base64,%s" % (a["info"]["mimetype"], a["content"]) for a in part.get("attachments") or []
+                                 if (a.get("info") or {}).get("mimetype") in ("image/png", "image/jpeg", "image/gif", "image/webp")
+                                 and re.fullmatch(r"[A-Za-z0-9+/=]+", a.get("content") or "")]
         return shown
 
     def chat_ways(self, name="", **_):
@@ -430,7 +434,7 @@ class Page:
 
 
 ACTIONS = {name for name in vars(Page) if not name.startswith("_")}
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
