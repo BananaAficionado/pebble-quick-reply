@@ -1,6 +1,6 @@
 # The Pebble store listing
 
-`description.txt`, the icons and the screenshots here are for the [Developer Dashboard](https://developer.repebble.com/guides/appstore-publishing/publishing-an-app/).
+`description.txt`, the icons, banners and screenshots here are for the [Developer Dashboard](https://developer.repebble.com/guides/appstore-publishing/publishing-an-app/).
 There's no review: a listing is live as soon as it's submitted.
 
 - Name: Quick Reply. Category: Notifications. Source code: this repository.
