@@ -18,13 +18,10 @@ WhatsApp and Messenger aren't in this version. They need the [full setup](../REA
 
 ## Later: the app catalog
 
-[`truenas/quick-reply`](../truenas/quick-reply) is ready for TrueNAS's community catalog, where it would install from a form
-and offer updates by itself. Its tests run with TrueNAS's own scripts on every change here. To submit it:
+[`truenas/quick-reply`](../truenas/quick-reply) is written for TrueNAS's community catalog, where it would install from a form
+and offer updates by itself. Its tests run with TrueNAS's own scripts on every change here. It has been
+[proposed to TrueNAS](https://github.com/truenas/apps/issues/7058), which may turn it down.
 
-1. Publish a release here, so the image exists and is public.
-2. [Open an issue](https://github.com/truenas/apps/issues) to propose it, which TrueNAS asks for first.
-3. Copy the folder to `ix-dev/community/quick-reply` in a fork of [truenas/apps](https://github.com/truenas/apps), check the
-   ports are still free with `.github/scripts/port_validation.py`, and open a pull request. It has a box to tick for
-   work made with AI: this was.
-
-After that TrueNAS picks up new releases itself. It can turn an app down for any reason, so this may not be accepted.
+If they're interested, the folder goes to `ix-dev/community/quick-reply` in a fork of
+[truenas/apps](https://github.com/truenas/apps) as a pull request. First check the ports are still free with
+`.github/scripts/port_validation.py`. The pull request has a box to tick for work made with AI: this was.
