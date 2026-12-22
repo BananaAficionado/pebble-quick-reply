@@ -129,7 +129,10 @@ def handler(host):
 
 def begin(settings):
     """What `./quick-reply setup` does, for where there is no such command, such as TrueNAS or Portainer."""
-    env, new = settings.all(), {}
+    try:
+        env, new = settings.all(), {}
+    except PermissionError:
+        sys.exit("Can't start: the settings file belongs to another user. It must belong to user %d." % os.getuid())
     if not env.get("QR_KEY"):
         new["QR_KEY"] = secrets.token_hex(32)
         if not env.get("QR_DEMO"):

@@ -23,7 +23,7 @@ run_as:
   user: 1000
   group: 1000
 ix_volumes:
-  data: /opt/tests/mnt/quick-reply/data
+  data: /opt/tests/mnt/quick-reply/data-cloudflare
 storage:
   data:
     type: ix_volume

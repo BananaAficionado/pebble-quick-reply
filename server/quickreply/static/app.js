@@ -343,7 +343,7 @@ const pages = {
           [el('p.dim.small', null, 'Use the Mac’s Tailscale address, so the password never crosses a network unprotected.'),
             state.accounts.imessage.on && el('label.check', null, el('input', { type: 'checkbox', checked: state.accounts.imessage.filtered,
               onchange: async (e) => { try { changed(await call('show_filtered', { on: e.target.checked }), 'Saved.'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message); } } }),
-              el('span', null, 'Show chats that Messages filters', el('span.dim.small', null, 'Such as verification codes, deliveries and unknown senders. They stay in Messages either way.')))]),
+              el('span', null, 'Show chats that Messages filters', el('div.dim.small', null, 'Such as verification codes, deliveries and unknown senders. They stay in Messages either way.')))]),
         account('gmail', 'Gmail', 'Your primary inbox', 'mail', ['Gmail address', 'you@gmail.com', 'email'], 'App password',
           el('p.dim.small', null, 'Not your Google password. Turn on 2-step verification, then make one at myaccount.google.com/apppasswords.'))),
       el('.two', null, chat('whatsapp', 'WhatsApp', 'As a linked device, like WhatsApp Web'), chat('messenger', 'Messenger', 'As one more place you’re signed in')),

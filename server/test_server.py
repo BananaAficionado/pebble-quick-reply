@@ -671,6 +671,9 @@ class ManagementPage(unittest.TestCase):
         self.assertEqual(settings.all(), first)
         with self.assertRaises(SystemExit):
             begin(Settings(os.path.join(self.folder.name, "short.env"), {"QR_PASSWORD": "short"}))
+        os.chmod(path, 0)  # As when the app's user is changed.
+        with self.assertRaisesRegex(SystemExit, "another user"):
+            begin(settings)
 
     def test_through_cloudflare(self):
         self.sign_in()
