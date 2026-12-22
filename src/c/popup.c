@@ -1,0 +1,327 @@
+#include "ui.h"
+#include "touch.h"
+
+// Laid out like the watch's own notifications: a coloured top with an icon, then who and what.
+#define BANNER 74
+#define SIDE 34
+#define TIMEOUT_MS (3 * 60 * 1000)
+
+static Window *s_window;
+static ScrollLayer *s_scroll;
+static Layer *s_content, *s_hint;
+static Table s_message;
+static char *s_current;
+// Messages under the one showing, the next one first.
+#define MAX_WAITING 5
+static char *s_waiting[MAX_WAITING];
+static int s_waiting_count;
+static char s_error[100];
+static Fx s_error_fx;
+static int s_error_in;  // Red spreads from the middle, 0 to 1000.
+static AppTimer *s_timeout;
+
+// The colour covers the screen while waiting (0) and snaps up into the banner (1000).
+static Fx s_open_fx;
+static int s_open;
+static int s_body_height;  // Measured once: too slow to do for every frame.
+static char *s_next;  // Shown once the colour has covered the last message.
+static AppTimer *s_dots_timer;
+static int s_dots;
+
+static void exit_unread(void *unused) {
+  s_timeout = NULL;
+  popup_close(false);
+}
+
+static void restart_timeout(void) {
+  if (s_timeout) app_timer_cancel(s_timeout);
+  s_timeout = app_timer_register(TIMEOUT_MS, exit_unread, NULL);
+}
+
+void popup_close(bool replied) {
+  // Goes back to the watchface rather than the app menu, as a notification would.
+  exit_reason_set(APP_EXIT_ACTION_PERFORMED_SUCCESSFULLY);
+  window_stack_pop_all(replied);
+}
+
+static char *copy(const char *text) {
+  char *out = malloc(strlen(text) + 1);
+  if (out) strcpy(out, text);
+  return out;
+}
+
+static void add_waiting(const char *data, bool on_top) {
+  char *added = copy(data);
+  if (!added) return;
+  if (s_waiting_count == MAX_WAITING) free(s_waiting[--s_waiting_count]);
+  if (on_top) {
+    memmove(&s_waiting[1], &s_waiting[0], s_waiting_count * sizeof(char *));
+    s_waiting[0] = added;
+  } else {
+    s_waiting[s_waiting_count] = added;
+  }
+  s_waiting_count++;
+}
+
+static GFont name_font(void) { return fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD); }
+static GFont body_font(void) { return fonts_get_system_font(FONT_KEY_GOTHIC_24); }
+
+static int text_height(const char *text, GFont font, int width) {
+  return graphics_text_layout_get_content_size(text, font, GRect(0, 0, width, 2000),
+                                               GTextOverflowModeWordWrap, GTextAlignmentCenter).h;
+}
+
+static void draw_icon(GContext *ctx, GPoint c, bool mail, GColor behind) {
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  if (mail) {
+    graphics_fill_rect(ctx, GRect(c.x - 17, c.y - 11, 34, 23), 3, GCornersAll);
+    graphics_context_set_stroke_color(ctx, behind);
+    graphics_context_set_stroke_width(ctx, 3);
+    graphics_draw_line(ctx, GPoint(c.x - 15, c.y - 8), GPoint(c.x, c.y + 3));
+    graphics_draw_line(ctx, GPoint(c.x + 15, c.y - 8), GPoint(c.x, c.y + 3));
+    return;
+  }
+  graphics_fill_rect(ctx, GRect(c.x - 17, c.y - 13, 34, 23), 9, GCornersAll);
+  graphics_context_set_stroke_width(ctx, 1);
+  graphics_context_set_stroke_color(ctx, GColorWhite);
+  for (int i = 0; i < 7; i++) {
+    graphics_draw_line(ctx, GPoint(c.x - 10, c.y + 9 + i), GPoint(c.x - 2 - i, c.y + 9 + i));
+  }
+}
+
+// The colour from the top down to `height`, its lower edge bowed by `bulge` as if stretched.
+static void draw_flood(GContext *ctx, int width, int height, int bulge, GColor color) {
+  graphics_context_set_fill_color(ctx, color);
+  if (height > 0) graphics_fill_rect(ctx, GRect(0, 0, width, height), 0, GCornerNone);
+  graphics_context_set_stroke_width(ctx, 1);
+  graphics_context_set_stroke_color(ctx, bulge > 0 ? color : GColorWhite);
+  for (int x = 0; bulge && x < width; x++) {
+    int from_middle = 2 * x - width;
+    int depth = bulge - bulge * from_middle / width * from_middle / width;
+    if (depth) graphics_draw_line(ctx, GPoint(x, height), GPoint(x, height + depth));
+  }
+}
+
+static void draw_content(Layer *layer, GContext *ctx) {
+  GRect b = layer_get_bounds(layer);
+  int screen = layer_get_bounds(window_get_root_layer(s_window)).size.h;
+  int width = b.size.w - 2 * SIDE;
+  bool loaded = s_message.count > 0;
+  const char **m = s_message.cell[0];
+  GColor color = loaded ? service_color(m[1]) : ACCENT;
+
+  if (loaded && s_open > 0) {
+    // The words ride up behind the edge of the colour.
+    int y = BANNER + 2 + fx_mix(150, 0, s_open);
+    graphics_context_set_text_color(ctx, GColorBlack);
+    graphics_draw_text(ctx, m[2], name_font(), GRect(SIDE - 10, y, width + 20, 34),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+    y += 34 + fx_mix(60, 0, s_open);
+    int h = s_body_height;
+    graphics_draw_text(ctx, m[3], body_font(), GRect(SIDE, y, width, h + 8), GTextOverflowModeWordWrap,
+                       GTextAlignmentCenter, NULL);
+    graphics_context_set_text_color(ctx, GColorDarkGray);
+    graphics_draw_text(ctx, m[4], fonts_get_system_font(FONT_KEY_GOTHIC_18), GRect(SIDE, y + h + 8, width, 22),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  }
+
+  int height = fx_mix(screen, BANNER, s_open);
+  draw_flood(ctx, b.size.w, height, fx_mix(44, 0, s_open), color);
+  if (s_error[0] && !loaded) {
+    graphics_context_set_fill_color(ctx, ERROR_RED);
+    graphics_fill_circle(ctx, GPoint(b.size.w / 2, screen / 2), fx_mix(0, screen * 3 / 4, s_error_in));
+    if (s_error_in < 500) return;
+    graphics_context_set_text_color(ctx, GColorWhite);
+    graphics_draw_text(ctx, s_error, body_font(), GRect(SIDE, 80, width, 120), GTextOverflowModeWordWrap,
+                       GTextAlignmentCenter, NULL);
+    return;
+  }
+  GPoint icon = GPoint(b.size.w / 2, height / 2 + 2);
+  draw_icon(ctx, icon, loaded && !strcmp(m[1], "gmail"), color);
+  if (!loaded) fx_dots(ctx, GPoint(icon.x, icon.y - 1), color, s_dots);
+}
+
+static void draw_popup_hint(Layer *layer, GContext *ctx) {
+  draw_hint(ctx, layer_get_bounds(layer), ACCENT, GColorWhite, fx_mix(40, 0, s_open));
+}
+
+static void on_open_step(int p) {
+  s_open = p;
+  layer_mark_dirty(s_content);
+  layer_mark_dirty(s_hint);
+}
+
+static void on_close_step(int p) { on_open_step(1000 - p); }
+
+static void on_error_step(int p) {
+  s_error_in = p;
+  layer_mark_dirty(s_content);
+}
+
+static void next_dots(void *unused) {
+  s_dots_timer = NULL;
+  if (s_message.count || s_error[0]) return;
+  s_dots++;
+  layer_mark_dirty(s_content);
+  s_dots_timer = app_timer_register(FX_DOTS_MS, next_dots, NULL);
+}
+
+static void reveal(const char *data) {
+  table_parse(&s_message, data);
+  if (!s_message.count) return;
+  free(s_current);
+  s_current = copy(data);
+  const char **m = s_message.cell[0];
+  snprintf(g_chat.id, sizeof(g_chat.id), "%s", m[0]);
+  snprintf(g_chat.name, sizeof(g_chat.name), "%s", m[2]);
+  g_chat.can_reply = m[5][0] == '1';
+  table_free(&g_suggestions);
+  g_suggesting = g_chat.can_reply;
+  if (g_chat.can_reply) comm_request("suggest", g_chat.id, NULL);
+
+  GRect bounds = layer_get_bounds(window_get_root_layer(s_window));
+  s_body_height = text_height(m[3], body_font(), bounds.size.w - 2 * SIDE);
+  int height = BANNER + 36 + s_body_height + 80;
+  if (height < bounds.size.h) height = bounds.size.h;
+  layer_set_frame(s_content, GRect(0, 0, bounds.size.w, height));
+  scroll_layer_set_content_size(s_scroll, GSize(bounds.size.w, height));
+  scroll_layer_set_content_offset(s_scroll, GPointZero, false);
+  layer_set_hidden(s_hint, !g_chat.can_reply);
+  fx_start(&s_open_fx, 520, EaseOutBack, on_open_step, NULL);
+  restart_timeout();
+  if (!quiet_time_is_active()) {
+    vibes_double_pulse();
+    light_enable_interaction();
+  }
+}
+
+static void on_covered(void) {
+  char *data = s_next;
+  s_next = NULL;
+  if (data) reveal(data);
+  free(data);
+}
+
+static void show(const char *data) {
+  if (!s_message.count) {
+    reveal(data);
+    return;
+  }
+  free(s_next);
+  s_next = copy(data);
+  if (!s_next) return;
+  scroll_layer_set_content_offset(s_scroll, GPointZero, true);
+  fx_start(&s_open_fx, 220, EaseIn, on_close_step, on_covered);
+}
+
+void popup_window_message(const char *data, const char *error) {
+  if (!s_window) return;
+  if (error) {
+    // Once a message is showing, losing touch with the server isn't worth interrupting for.
+    if (s_message.count) return;
+    snprintf(s_error, sizeof(s_error), "%s", error);
+    fx_start(&s_error_fx, 350, EaseOut, on_error_step, NULL);
+    if (!quiet_time_is_active()) vibes_short_pulse();
+    restart_timeout();
+  } else if (!data[0]) {
+    // Whatever opened us wasn't a message we can show.
+    if (!s_message.count) popup_close(false);
+  } else {
+    Table row = {0};
+    table_parse(&row, data);
+    bool older = row.count && row.cell[0][6][0] == '1';
+    table_free(&row);
+    if (older) {
+      add_waiting(data, false);
+    } else if (window_stack_get_top_window() == s_window && !s_next) {
+      if (s_current) add_waiting(s_current, true);
+      show(data);
+    } else {
+      // Someone is writing a reply: don't change what they're looking at.
+      add_waiting(data, true);
+      if (!quiet_time_is_active()) vibes_short_pulse();
+    }
+  }
+}
+
+bool popup_next(void) {
+  if (!s_waiting_count) return false;
+  char *data = s_waiting[0];
+  memmove(&s_waiting[0], &s_waiting[1], --s_waiting_count * sizeof(char *));
+  show(data);
+  free(data);
+  return true;
+}
+
+static void open_reply(void) {
+  if (!s_message.count || s_next || !g_chat.can_reply) return;
+  // Someone is here, so it no longer closes by itself.
+  if (s_timeout) app_timer_cancel(s_timeout);
+  s_timeout = NULL;
+  reply_window_push();
+}
+
+static void on_select(ClickRecognizerRef recognizer, void *context) { open_reply(); }
+
+static void on_back(ClickRecognizerRef recognizer, void *context) {
+  if (s_next) return;
+  if (!popup_next()) popup_close(false);
+}
+
+static void click_config(void *context) {
+  window_single_click_subscribe(BUTTON_ID_SELECT, on_select);
+  window_single_click_subscribe(BUTTON_ID_BACK, on_back);
+}
+
+static void on_tap(GPoint at) { open_reply(); }
+static void appear(Window *window) { taps_start(on_tap); }
+static void disappear(Window *window) { taps_stop(); }
+
+static void load(Window *window) {
+  Layer *root = window_get_root_layer(window);
+  GRect bounds = layer_get_bounds(root);
+  s_scroll = scroll_layer_create(bounds);
+  scroll_layer_set_shadow_hidden(s_scroll, true);
+  scroll_layer_set_callbacks(s_scroll, (ScrollLayerCallbacks){.click_config_provider = click_config,
+                                                              .content_offset_changed_handler = taps_scrolled});
+  scroll_layer_set_click_config_onto_window(s_scroll, window);
+  s_content = layer_create(bounds);
+  layer_set_update_proc(s_content, draw_content);
+  scroll_layer_add_child(s_scroll, s_content);
+  scroll_layer_set_content_size(s_scroll, bounds.size);
+  layer_add_child(root, scroll_layer_get_layer(s_scroll));
+  s_hint = layer_create(HINT_FRAME(bounds));
+  layer_set_update_proc(s_hint, draw_popup_hint);
+  layer_set_hidden(s_hint, true);
+  layer_add_child(root, s_hint);
+  s_open = s_error_in = 0;
+  s_error[0] = 0;
+  next_dots(NULL);
+}
+
+static void unload(Window *window) {
+  if (s_timeout) app_timer_cancel(s_timeout);
+  s_timeout = NULL;
+  if (s_dots_timer) app_timer_cancel(s_dots_timer);
+  s_dots_timer = NULL;
+  fx_stop(&s_open_fx);
+  fx_stop(&s_error_fx);
+  free(s_next);
+  s_next = NULL;
+  layer_destroy(s_hint);
+  layer_destroy(s_content);
+  scroll_layer_destroy(s_scroll);
+  table_free(&s_message);
+  free(s_current);
+  s_current = NULL;
+  while (s_waiting_count) free(s_waiting[--s_waiting_count]);
+  window_destroy(window);
+  s_window = NULL;
+}
+
+void popup_window_push(void) {
+  s_window = window_create();
+  window_set_window_handlers(s_window, (WindowHandlers){
+    .load = load, .appear = appear, .disappear = disappear, .unload = unload});
+  window_stack_push(s_window, false);
+}

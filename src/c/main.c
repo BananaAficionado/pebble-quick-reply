@@ -1,0 +1,172 @@
+#include "ui.h"
+
+Chat g_chat;
+Table g_canned;
+Table g_suggestions;
+bool g_suggesting;
+
+static Window *s_window;
+static MenuLayer *s_menu;
+static TextLayer *s_status;
+static Table s_threads;
+static char s_offline[60];
+static char s_message[100] = "Loading...";
+static AppTimer *s_ready_timer;
+static bool s_open_newest;
+bool g_popup;
+
+static void show_status(const char *text, bool failed) {
+  window_set_background_color(s_window, failed ? ERROR_RED : GColorWhite);
+  text_layer_set_text_color(s_status, failed ? GColorWhite : GColorBlack);
+  snprintf(s_message, sizeof(s_message), "%s", text ? text : "");
+  text_layer_set_text(s_status, s_message);
+  layer_set_hidden(text_layer_get_layer(s_status), !text);
+  layer_set_hidden(menu_layer_get_layer(s_menu), text != NULL);
+}
+
+// One more row than there are conversations: refresh.
+static uint16_t row_count(MenuLayer *menu, uint16_t section, void *context) { return s_threads.count + 1; }
+
+static int16_t row_height(MenuLayer *menu, MenuIndex *index, void *context) { return 72; }
+
+GColor service_color(const char *service) {
+  if (!strcmp(service, "imessage")) return GColorIslamicGreen;
+  if (!strcmp(service, "gmail")) return GColorOrange;  // Red is kept for errors.
+  return GColorVividCerulean;
+}
+
+static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *context) {
+  GRect b = layer_get_bounds(cell);
+  if (index->row == s_threads.count) {
+    if (s_offline[0]) {
+      graphics_context_set_fill_color(ctx, ERROR_RED);
+      graphics_fill_rect(ctx, b, 0, GCornerNone);
+      graphics_context_set_text_color(ctx, GColorWhite);
+    }
+    menu_cell_basic_draw(ctx, cell, "Refresh", s_offline[0] ? s_offline : NULL, NULL);
+    return;
+  }
+  const char **t = s_threads.cell[index->row];
+  bool unread = t[5][0] == '1';
+  GFont font = fonts_get_system_font(unread ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_24);
+  // Rows away from the middle are cut short by the round edge.
+  int side = menu_cell_layer_is_highlighted(cell) ? 24 : 52;
+  char title[72];
+  snprintf(title, sizeof(title), "%s  %s", t[2], t[4]);
+  GRect box = GRect(44, 4, b.size.w - 88, 30);
+  GSize size = graphics_text_layout_get_content_size(title, font, box, GTextOverflowModeTrailingEllipsis,
+                                                     GTextAlignmentCenter);
+  graphics_draw_text(ctx, title, font, box, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  graphics_context_set_fill_color(ctx, menu_cell_layer_is_highlighted(cell) ? GColorWhite : service_color(t[1]));
+  graphics_fill_circle(ctx, GPoint((b.size.w - size.w) / 2 - 12, 21), 5);
+  graphics_draw_text(ctx, t[3], fonts_get_system_font(FONT_KEY_GOTHIC_18), GRect(side, 36, b.size.w - 2 * side, 22),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+}
+
+static void open_chat(int row) {
+  const char **t = s_threads.cell[row];
+  snprintf(g_chat.id, sizeof(g_chat.id), "%s", t[0]);
+  snprintf(g_chat.name, sizeof(g_chat.name), "%s", t[2]);
+  g_chat.can_reply = t[6][0] == '1';
+  chat_window_push();
+}
+
+static void on_select(MenuLayer *menu, MenuIndex *index, void *context) {
+  if (index->row < s_threads.count) {
+    open_chat(index->row);
+  } else {
+    show_status("Loading...", false);
+    inbox_refresh();
+  }
+}
+
+void inbox_refresh(void) { comm_request("threads", "", NULL); }
+
+static void on_no_phone(void *unused) {
+  s_ready_timer = NULL;
+  const char *error = "No answer from the Pebble app on your phone";
+  if (g_popup) popup_window_message(NULL, error);
+  else show_status(error, true);
+}
+
+static void on_message(const char *cmd, uint32_t seq, const char *id, const char *data, const char *error) {
+  bool current = !strcmp(id, g_chat.id);
+  if (!strcmp(cmd, "ready")) {
+    if (s_ready_timer) app_timer_cancel(s_ready_timer);
+    s_ready_timer = NULL;
+    if (g_popup) comm_request("newest", "", NULL);
+    else inbox_refresh();
+  } else if (!strcmp(cmd, "popup")) {
+    popup_window_message(data, error);
+  } else if (!strcmp(cmd, "threads") && s_menu) {
+    s_offline[0] = 0;
+    if (error) {
+      show_status(error, true);
+      return;
+    }
+    table_parse(&s_threads, data);
+    menu_layer_reload_data(s_menu);
+    show_status(NULL, false);
+    if (s_open_newest && s_threads.count) open_chat(0);
+    s_open_newest = false;
+  } else if (!strcmp(cmd, "offline") && s_menu) {
+    snprintf(s_offline, sizeof(s_offline), "%s", data);
+    menu_layer_reload_data(s_menu);
+  } else if (!strcmp(cmd, "canned")) {
+    table_parse(&g_canned, data);
+  } else if (!strcmp(cmd, "messages") && current) {
+    chat_window_messages(data, error);
+  } else if (!strcmp(cmd, "suggest") && current) {
+    g_suggesting = false;
+    table_parse(&g_suggestions, error ? "" : data);
+    reply_window_update();
+  } else if (!strcmp(cmd, "reply")) {
+    confirm_window_result(seq, error);
+  }
+}
+
+static void load(Window *window) {
+  Layer *root = window_get_root_layer(window);
+  GRect bounds = layer_get_bounds(root);
+  s_menu = menu_layer_create(bounds);
+  menu_layer_set_callbacks(s_menu, NULL, (MenuLayerCallbacks){
+    .get_num_rows = row_count, .get_cell_height = row_height, .draw_row = draw_row, .select_click = on_select});
+  menu_layer_set_highlight_colors(s_menu, ACCENT, GColorWhite);
+  menu_layer_set_click_config_onto_window(s_menu, window);
+  layer_add_child(root, menu_layer_get_layer(s_menu));
+  s_status = text_layer_create(GRect(30, 86, bounds.size.w - 60, 120));
+  text_layer_set_font(s_status, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
+  text_layer_set_text_alignment(s_status, GTextAlignmentCenter);
+  text_layer_set_background_color(s_status, GColorClear);
+  layer_add_child(root, text_layer_get_layer(s_status));
+  show_status("Loading...", false);
+}
+
+static void unload(Window *window) {
+  text_layer_destroy(s_status);
+  menu_layer_destroy(s_menu);
+  s_menu = NULL;
+}
+
+int main(void) {
+  // From a held button, someone is usually answering what just buzzed.
+  s_open_newest = launch_reason() == APP_LAUNCH_QUICK_LAUNCH;
+  // An iPhone automation opened it because a message arrived.
+  g_popup = launch_reason() == APP_LAUNCH_PHONE;
+  if (g_popup) {
+    popup_window_push();
+  } else {
+    s_window = window_create();
+    window_set_window_handlers(s_window, (WindowHandlers){.load = load, .unload = unload});
+    window_stack_push(s_window, true);
+  }
+  // Lists and long messages scroll with a finger, and a swipe right goes back.
+  app_touch_navigation_enable(true);
+  comm_init(on_message);
+  s_ready_timer = app_timer_register(15000, on_no_phone, NULL);
+  app_event_loop();
+  table_free(&s_threads);
+  table_free(&g_canned);
+  table_free(&g_suggestions);
+  if (s_window) window_destroy(s_window);
+}

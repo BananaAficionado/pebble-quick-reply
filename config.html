@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quick Reply</title>
+<style>
+  :root { color-scheme: light dark; --page: #f2f2f7; --card: #fff; --dim: #6b6b70; --line: #8884; --blue: #0055aa; --good: #1c7a34; --bad: #b3001b; font: 17px/1.4 -apple-system, system-ui, sans-serif; }
+  @media (prefers-color-scheme: dark) { :root { --page: #000; --card: #1c1c1e; --dim: #a0a0a6; --good: #4cd070; --bad: #ff6b6b; } }
+  body { margin: 0 auto; padding: 24px 16px 40px; max-width: 520px; background: var(--page); }
+  h1 { margin: 0 4px 2px; font-size: 30px; }
+  h2 { margin: 0 0 8px; font-size: 18px; }
+  section { margin-top: 16px; padding: 16px; background: var(--card); border-radius: 14px; }
+  p, ol { margin: 0 0 12px; } h1 + p { margin: 0 4px; color: var(--dim); }
+  ol { padding-left: 22px; } li { margin-bottom: 6px; }
+  label { display: block; margin-bottom: 6px; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; padding: 12px; font: inherit; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 10px; }
+  button { margin-top: 12px; width: 100%; padding: 14px; font: inherit; font-weight: 600; color: #fff; background: var(--blue); border: 0; border-radius: 10px; }
+  button:disabled { opacity: .5; }
+  code { font-size: 15px; } .dim { color: var(--dim); font-size: 15px; } section > :last-child { margin-bottom: 0; }
+  #status { margin: 12px 0 0; } #status:empty, #paired:empty { display: none; }
+  .good { color: var(--good); } .bad { color: var(--bad); }
+</style>
+<h1>Quick Reply</h1>
+<p>Answer iPhone messages from your watch.</p>
+<section>
+  <h2>Pair with the server</h2>
+  <p id="paired" class="dim"></p>
+  <p>On the server, run <code>./setup.sh</code> to see its pairing code. Keep Tailscale connected on this iPhone.</p>
+  <label for="code">Pairing code</label>
+  <input id="code" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="100.x.y.z:8787#...">
+  <button id="save" disabled>Pair</button>
+  <p id="status" role="status">Connecting to the app…</p>
+</section>
+<section>
+  <h2>Open it when a message arrives</h2>
+  <ol>
+    <li>In Apple's Shortcuts app, add an automation for notifications from your messaging app.</li>
+    <li>Set it to run immediately.</li>
+    <li>Add Pebble's <b>Launch Watch App on Watch</b> action and choose Quick Reply.</li>
+  </ol>
+  <p class="dim">Then mute that messaging app in Pebble's notification settings, so each message shows once.</p>
+</section>
+<script>
+  var $ = function (id) { return document.getElementById(id); };
+  var say = function (text, look) { $('status').textContent = text; $('status').className = look || ''; };
+  Pebble.addEventListener('ready', function (e) {
+    if (e.target !== 'pkjs') return;
+    Pebble.sendMessage('pkjs', { type: 'load' }).then(function (s) {
+      $('paired').textContent = s.url ? 'Paired with ' + s.url.replace('http://', '') + '.' : '';
+      $('save').disabled = false;
+      say('');
+    });
+  });
+  $('save').onclick = function () {
+    say('Testing…');
+    $('save').disabled = true;
+    Pebble.sendMessage('pkjs', { type: 'save', code: $('code').value }).then(function (r) {
+      say(r.message, r.ok ? 'good' : 'bad');
+    }, function () {
+      say("The app didn't answer. Open it on the watch and try again.", 'bad');
+    }).then(function () { $('save').disabled = false; });
+  };
+</script>
+</html>

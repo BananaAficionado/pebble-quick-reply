@@ -1,0 +1,24 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: {run: {working-directory: server}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -r requirements.txt
+      - run: python -m unittest test_server
+      - name: Set it up as the README says
+        run: |
+          ./setup.sh 127.0.0.1 > /dev/null
+          sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' .env
+          docker compose up -d --build --wait --wait-timeout 120
+      - name: Pair and reply with the phone's code
+        run: node ../tests/phone.js "127.0.0.1:8787#$(sed -n 's/^QR_KEY=//p' .env)"
+      - if: failure()
+        run: docker compose logs

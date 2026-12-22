@@ -1,0 +1,50 @@
+{
+  "name": "quick-reply",
+  "description": "Reply to iPhone messages from a Pebble Round 2, through a server you run yourself",
+  "author": "Ash",
+  "version": "0.1.0",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Quick Reply",
+    "uuid": "63722849-e77e-4997-bccf-ab1c5681d57e",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "configPage": "config.html",
+    "targetPlatforms": [
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "usesPermissions": [
+      {
+        "name": "LocalNetwork",
+        "reason": "To reach the reply server you run",
+        "required": true
+      }
+    ],
+    "messageKeys": [
+      "CMD",
+      "ID",
+      "SEQ",
+      "DATA",
+      "TEXT",
+      "ERROR"
+    ],
+    "resources": {
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "MENU_ICON",
+          "file": "menu_icon.png",
+          "menuIcon": true
+        }
+      ]
+    }
+  },
+  "license": "MIT"
+}

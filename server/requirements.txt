@@ -1,0 +1,4 @@
+PyNaCl==1.6.2
+icalendar==7.3.3
+recurring-ical-events==3.10.3
+certifi==2026.11.20

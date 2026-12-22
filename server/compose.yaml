@@ -1,0 +1,44 @@
+# Quick Reply and the model that suggests replies. Run ./setup.sh first, then: docker compose up -d
+# Nothing here needs backing up except .env. To move it, copy this folder to the new host.
+services:
+  quick-reply:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    # Never forward this port on your router; use Tailscale. To answer on one address only, set
+    # QR_PUBLISH=100.x.y.z:8787
+    ports: ["${QR_PUBLISH:-8787}:8787"]
+    mem_limit: 256m
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Left out when COMPOSE_PROFILES in .env is empty, for a host that already runs Ollama.
+  ollama:
+    profiles: [ollama]
+    image: ollama/ollama:0.40.19
+    restart: unless-stopped
+    mem_limit: 8g
+    cpus: ${OLLAMA_CPUS:-4}
+    environment:
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: 1h
+      OLLAMA_NO_CLOUD: "1"
+    volumes: ["ollama:/root/.ollama"]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      retries: 20
+
+  # Downloads the model the first time, then exits.
+  model:
+    profiles: [ollama]
+    image: ollama/ollama:0.40.19
+    restart: "no"
+    depends_on: {ollama: {condition: service_healthy}}
+    environment: {OLLAMA_HOST: "http://ollama:11434"}
+    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-qwen3:1.7b}"]
+
+volumes:
+  ollama:

@@ -1,0 +1,198 @@
+// Fetches from the reply server and packs each answer into one message for the watch.
+// Rows are separated by \x1e and fields by \x1f; src/c/comm.h lists the fields.
+var secure = require('./secure');
+var defaults = require('./defaults');
+
+var UNREACHABLE = "Can't reach the server. Is Tailscale on?";
+var ROW = '\x1e', FIELD = '\x1f';
+var MAX_BYTES = 6000;
+var NAMES = { imessage: 'iMessage', gmail: 'Gmail', demo: 'Demo' };
+
+function settings() {
+  var saved = JSON.parse(localStorage.getItem('settings') || '{}');
+  return { url: saved.url || defaults.url, key: saved.key || defaults.key };
+}
+
+// Every request goes through here, so nothing leaves the phone unencrypted.
+function request(body, timeout, done) {
+  var s = settings();
+  if (!s.url || !secure.validKey(s.key)) return done('Set up Quick Reply in the Pebble app');
+  var sealed = secure.seal(s.key, body);
+  var xhr = new XMLHttpRequest();
+  var finished = false;
+  function finish(error, data) {
+    if (!finished) { finished = true; done(error, data); }
+  }
+  xhr.open('POST', s.url + '/v2');
+  xhr.timeout = timeout;
+  xhr.setRequestHeader('Content-Type', 'text/plain');
+  xhr.onload = function () {
+    if (xhr.status === 403) return finish("The server refused the key. Check it, and this phone's clock.");
+    if (xhr.status !== 200) return finish('Server error ' + xhr.status);
+    var answer;
+    try {
+      answer = secure.open(s.key, xhr.responseText, sealed.nonce);
+    } catch (e) {
+      return finish("That answer isn't from the server");
+    }
+    if (answer.status === 200) finish(null, answer.body);
+    else finish(answer.body.error);
+  };
+  xhr.onerror = xhr.ontimeout = function () {
+    finish(UNREACHABLE);
+  };
+  try { xhr.send(sealed.wire); } catch (e) { xhr.onerror(); }
+}
+
+function clean(text, max) {
+  text = String(text).replace(/[\x00-\x09\x0b-\x1f]/g, ' ').trim();
+  var chars = Array.from(text);
+  return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : text;
+}
+
+function bytes(text) {
+  return unescape(encodeURIComponent(text)).length;
+}
+
+function ago(ts) {
+  var s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60) return 'now';
+  if (s < 3600) return Math.floor(s / 60) + 'm';
+  if (s < 86400) return Math.floor(s / 3600) + 'h';
+  return Math.floor(s / 86400) + 'd';
+}
+
+// Drops rows from the least useful end until the rest fits.
+function pack(rows, dropFirst) {
+  rows = rows.map(function (r) { return r.join(FIELD); });
+  while (rows.length && bytes(rows.join(ROW)) > MAX_BYTES) rows[dropFirst ? 'shift' : 'pop']();
+  return rows.join(ROW);
+}
+
+var queue = [];
+function send(message) {
+  queue.push({ message: message, tries: 0 });
+  if (queue.length === 1) next();
+}
+function next() {
+  if (!queue.length) return;
+  var item = queue[0];
+  function advance() { queue.shift(); next(); }
+  Pebble.sendAppMessage(item.message, advance, function () {
+    if (++item.tries < 3) setTimeout(next, 300 * item.tries);
+    else advance();
+  });
+}
+
+function answer(cmd, seq, id, error, data) {
+  var message = { CMD: cmd, SEQ: seq, ID: id };
+  if (error) message.ERROR = clean(error, 90);
+  else message.DATA = data;
+  send(message);
+}
+
+function sendCanned(canned) {
+  send({ CMD: 'canned', SEQ: 0, ID: '',
+         DATA: pack(canned.slice(0, 10).map(function (c) { return [clean(c, 100)]; })) });
+}
+
+function seen() { return JSON.parse(localStorage.getItem('seen') || '[]'); }
+
+// Shows the latest message as a popup, then keeps watching for more while the popup is open.
+function watchForNew(seq, wait) {
+  request({ op: 'newest', seen: seen(), wait: wait, opened: !popupShown }, (wait + 25) * 1000, function (error, r) {
+    // Tailscale or the phone's network may still be waking up.
+    if (error === UNREACHABLE && !popupShown && ++openTries < 5) {
+      return setTimeout(function () { watchForNew(seq, wait); }, 700 * openTries);
+    }
+    if (error) return answer('popup', seq, '', error);
+    var t = r.thread;
+    if (!t) {
+      if (!popupShown) answer('popup', seq, '', null, '');
+      else setTimeout(function () { watchForNew(seq, 20); }, 1000);
+      return;
+    }
+    localStorage.setItem('seen', JSON.stringify(seen().concat(t.key).slice(-50)));
+    if (!popupShown) sendCanned(r.canned);
+    popupShown = true;
+    answer('popup', seq, t.id, null, pack([[t.id, t.service, clean(t.name, 40), clean(t.text, 700),
+                                            ago(t.ts), t.canReply ? '1' : '0',
+                                            t.ts < newestShown ? '1' : '0']]));
+    newestShown = Math.max(newestShown, t.ts);
+    watchForNew(seq, 20);
+  });
+}
+var popupShown = false;
+var openTries = 0;
+var newestShown = 0;
+
+var commands = {
+  newest: function (seq) { watchForNew(seq, 10); },
+  threads: function (seq) {
+    request({ op: 'threads' }, 25000, function (error, r) {
+      if (error) return answer('threads', seq, '', error);
+      var rows = r.threads.slice(0, 15).map(function (t) {
+        return [t.id, t.service, clean(t.name, 40), clean(t.preview, 60).replace(/\n/g, ' '), ago(t.ts),
+                t.unread ? '1' : '0', t.canReply ? '1' : '0'];
+      });
+      answer('threads', seq, '', null, pack(rows));
+      sendCanned(r.canned);
+      if (r.offline.length) {
+        send({ CMD: 'offline', SEQ: seq, ID: '',
+               DATA: r.offline.map(function (n) { return NAMES[n] || n; }).join(', ') + ' offline' });
+      }
+    });
+  },
+  messages: function (seq, id) {
+    request({ op: 'messages', id: id }, 25000, function (error, r) {
+      if (error) return answer('messages', seq, id, error);
+      answer('messages', seq, id, null, pack(r.messages.slice(-10).map(function (m) {
+        return [m.me ? '1' : '0', clean(m.who, 20), clean(m.text, 500), ago(m.ts)];
+      }), true));
+    });
+  },
+  suggest: function (seq, id) {
+    request({ op: 'suggestions', id: id }, 30000, function (error, r) {
+      answer('suggest', seq, id, null, error ? '' : pack(r.suggestions.map(function (s) { return [clean(s, 120)]; })));
+    });
+  },
+  reply: function (seq, id, text) {
+    // The watch's number for this reply. Bluetooth or the network may deliver the request twice,
+    // and the server sends each number once.
+    var nonce = 'watch-' + seq;
+    var tries = 0;
+    (function attempt() {
+      request({ op: 'reply', id: id, text: text, nonce: nonce }, 45000, function (error, r) {
+        if (error && ++tries < 2) return setTimeout(attempt, 1000);
+        if (error) return answer('reply', seq, id, error);
+        if (r.status === 'sent') return answer('reply', seq, id, null, '');
+        answer('reply', seq, id, r.status === 'failed' ? 'Not sent: ' + r.detail
+                                                       : 'May not have sent. Check your phone.');
+      });
+    })();
+  }
+};
+
+Pebble.addEventListener('appmessage', function (e) {
+  var p = e.payload;
+  if (commands[p.CMD]) commands[p.CMD](p.SEQ, p.ID, p.TEXT);
+});
+
+Pebble.addEventListener('ready', function () {
+  send({ CMD: 'ready', SEQ: 0, ID: '' });
+});
+
+Pebble.addEventListener('configmessage', function (e) {
+  var m = e.data || {};
+  var s = settings();
+  if (m.type === 'load') return e.respond({ url: s.url });
+  if (m.type !== 'save') return;
+  // "address:port#key", as the server's setup.sh prints it.
+  var code = String(m.code).replace(/\s+/g, '').match(/^(?:http:\/\/)?([^\/#]+)\/?#([0-9a-fA-F]{64})$/);
+  if (!code) return e.respond({ message: "That isn't a whole pairing code. Copy all of it, from the address to the end." });
+  s = { url: 'http://' + code[1], key: code[2].toLowerCase() };
+  localStorage.setItem('settings', JSON.stringify(s));
+  request({ op: 'threads' }, 20000, function (error, r) {
+    e.respond({ ok: !error, message: error || 'Connected and encrypted: ' + r.threads.length + ' conversations.' });
+  });
+});
