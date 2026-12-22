@@ -1,0 +1,11 @@
+FROM ./quick-reply.gguf
+TEMPLATE """<|im_start|>user
+{{ .Prompt }}<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+{{ .Response }}"""
+PARAMETER stop <|im_end|>
+PARAMETER num_ctx 2048

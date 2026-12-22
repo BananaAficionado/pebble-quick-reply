@@ -26,6 +26,7 @@ class Service:
         self._suggestions = OrderedDict()
         self._sent = OrderedDict()
         self._answered = set()  # A sent email isn't in the inbox, so Gmail can't tell us.
+        self._read = {}  # What had been said in each conversation when a watch last opened it.
         self._readers = ThreadPoolExecutor(8)
         self._model = ThreadPoolExecutor(1)
         self._stopped = threading.Event()
@@ -76,6 +77,12 @@ class Service:
 
     def messages(self, thread):
         return self._connectors[thread.service].messages(thread)
+
+    def mark_read(self, thread):
+        self._read[thread.id] = thread.last_id
+
+    def unread(self, thread):
+        return thread.unread and self._read.get(thread.id) != thread.last_id and (thread.id, thread.last_id) not in self._answered
 
     def opened(self):
         """Someone's watch just opened the popup."""
@@ -132,6 +139,8 @@ class Service:
     def rehearse(self):
         """Has the model read its instructions for each kind of message once. A slow machine takes half a
         minute over that the first time, and seconds from then on."""
+        if hasattr(self._suggester, "warm"):
+            self._model.submit(self._suggester.warm)
         for text in REHEARSAL if self._suggester else ():
             self._model.submit(self._suggester, "Sam", [Message("rehearsal", t, 0) for t in text.split("|")])
 

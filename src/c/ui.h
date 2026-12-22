@@ -3,7 +3,16 @@
 #include "fx.h"
 #include "sizes.h"
 
-#define ACCENT GColorCobaltBlue
+// The colours chosen on the phone. Apps can't see the watch's own accent colour.
+typedef struct {
+  GColor back, fore, dim, bubble;
+  GColor accent, on_accent, accent_text;
+} Look;
+extern Look g_look;
+void look_init(void);
+void look_set(const char *dark, const char *accent);
+GColor legible_on(GColor color);
+#define ACCENT g_look.accent
 #define ERROR_RED GColorDarkCandyAppleRed
 
 // The conversation being read or answered.
@@ -44,6 +53,7 @@ GColor service_color(const char *service);
 // The app acting as a notification: it opens on the latest message and closes after.
 extern bool g_popup;
 void popup_window_push(void);
+void popup_window_look(void);
 void popup_window_message(const char *data, const char *error);
 // Shows the next message underneath, if there is one.
 bool popup_next(void);

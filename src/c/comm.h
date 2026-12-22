@@ -6,6 +6,7 @@
 //   messages: from me, who, text, age
 //   popup:    id, service, name, text, age, can reply, older than what's showing
 //   suggest and canned: text
+//   look:     1 for dark, accent colour as a number
 #define MAX_ROWS 15
 #define MAX_FIELDS 7
 #define ID_SIZE 32

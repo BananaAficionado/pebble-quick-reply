@@ -155,6 +155,30 @@ Never forward its ports on your router.
 - A group question that names someone else gets no suggestions, only dictation and your quick replies.
 - A reply goes to the whole conversation, never to one message in it.
 
+## Dark mode and colours
+
+Apps can't read the watch's dark mode or accent colour yet, so choose both in the Pebble app, under Quick
+Reply's settings. WhatsApp, Messenger and iMessage keep their own colours.
+
+## A model tuned for replies
+
+`tuning/` has what it takes to teach the model this one job: 782 example messages, written by Claude Opus 5.6,
+and the scripts to train and judge. No real messages were used. Training takes about 15 minutes on an M3 Mac.
+
+Claude judged the result against the untuned model on 75 new messages, without being told whose answers were
+whose. The tuned model was better on 48, worse on 22, and level on 5. On an old Xeon it took 2.2 seconds
+instead of 6.2, because it no longer needs instructions. It was worse with calendars and weather, so those
+still go to the untuned model.
+
+1. `python tuning/prepare.py data`, then `mlx_lm.lora -c tuning/lora.yaml --model mlx-community/Qwen3-1.7B-8bit
+   --data data --adapter-path trained`. The version that was judged stopped at 300 steps.
+2. Copy `Qwen/Qwen3-1.7B` and run `python tuning/merge.py COPY trained/0000300_adapters.safetensors 10`.
+3. With llama.cpp, run `convert_hf_to_gguf.py COPY --outtype f16`, then `llama-quantize` to `Q4_K_M`, naming
+   the result `quick-reply.gguf`.
+4. Beside `tuning/Modelfile`, run `ollama create quick-reply:1.7b`. Any name starting `quick-reply` gets the
+   short prompt.
+5. Set `OLLAMA_MODEL=quick-reply:1.7b` and `OLLAMA_FACTS_MODEL=qwen3:1.7b`, and let Ollama keep two models loaded.
+
 ## Develop
 
 ```

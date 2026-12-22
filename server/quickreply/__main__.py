@@ -23,17 +23,18 @@ def run(service, request):
         if op == "threads":
             threads, offline = service.threads()
             return 200, {"offline": offline, "canned": service.canned,
-                         "threads": [row(t) for t in threads[:20]]}
+                         "threads": [row(service, t) for t in threads[:20]]}
         if op == "newest":
             seen = [str(s) for s in request.get("seen") or []][-50:]
             if request.get("opened"):
                 service.opened()
             thread, message = service.newest(seen, min(float(request.get("wait", 0)), 20))
             return 200, {"canned": service.canned, "thread": thread and dict(
-                row(thread), text=message.text if not thread.group or not message.who
+                row(service, thread), text=message.text if not thread.group or not message.who
                 else "%s: %s" % (message.who, message.text), who=message.who)}
         thread = service.thread(str(request.get("id")))
         if op == "messages":
+            service.mark_read(thread)
             return 200, {"messages": [{"me": m.me, "who": m.who, "text": m.text, "ts": m.ts}
                                       for m in service.messages(thread)]}
         if op == "suggestions":
@@ -61,10 +62,10 @@ def locate(host, request):
     return 200, {}
 
 
-def row(t):
+def row(service, t):
     return {"id": t.id, "service": t.service, "name": t.name, "key": t.key,
             "preview": ("You: " if t.last_me else "") + t.preview,
-            "ts": t.ts, "unread": t.unread, "canReply": t.can_reply}
+            "ts": t.ts, "unread": service.unread(t), "canReply": t.can_reply}
 
 
 def handler(host):

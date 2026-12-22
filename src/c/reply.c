@@ -97,7 +97,7 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
   int letters = index->row < suggestion_rows() ? letters_typed(index->row) : ALL;
   if (!letters) {
     // Each row's dots follow the ones above, so they ripple down the screen.
-    fx_dots(ctx, grect_center_point(&b), menu_cell_layer_is_highlighted(cell) ? GColorWhite : ACCENT,
+    fx_dots(ctx, grect_center_point(&b), menu_cell_layer_is_highlighted(cell) ? g_look.on_accent : g_look.accent_text,
             s_dots + 8 - index->row * 2);
     return;
   }
@@ -106,7 +106,7 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
   bool suggestion = index->row < suggestion_rows();
   GFont font = fonts_get_system_font(dictate || suggestion ? FONT_BODY_BOLD : FONT_BODY);
   if (!menu_cell_layer_is_highlighted(cell)) {
-    graphics_context_set_text_color(ctx, suggestion ? ACCENT : GColorBlack);
+    graphics_context_set_text_color(ctx, suggestion ? g_look.accent_text : g_look.fore);
   }
   GRect box = GRect(FIT(26, 10, 6), 0, b.size.w - 2 * FIT(26, 10, 6), ROW - FIT(10, 6, 6));
   GSize size = graphics_text_layout_get_content_size(text, font, box, GTextOverflowModeTrailingEllipsis,
@@ -179,7 +179,8 @@ static void menu_load(Window *window) {
   s_menu = menu_layer_create(layer_get_bounds(root));
   menu_layer_set_callbacks(s_menu, NULL, (MenuLayerCallbacks){
     .get_num_rows = row_count, .get_cell_height = row_height, .draw_row = draw_row, .select_click = on_select});
-  menu_layer_set_highlight_colors(s_menu, ACCENT, GColorWhite);
+  menu_layer_set_normal_colors(s_menu, g_look.back, g_look.fore);
+  menu_layer_set_highlight_colors(s_menu, ACCENT, g_look.on_accent);
   menu_layer_set_click_config_onto_window(s_menu, window);
   layer_add_child(root, menu_layer_get_layer(s_menu));
   s_waiting = g_suggesting;
@@ -199,6 +200,7 @@ static void menu_unload(Window *window) {
 void reply_window_push(void) {
   s_menu_window = window_create();
   window_set_window_handlers(s_menu_window, (WindowHandlers){.load = menu_load, .unload = menu_unload});
+  window_set_background_color(s_menu_window, g_look.back);
   window_stack_push(s_menu_window, true);
 }
 
@@ -266,19 +268,19 @@ static void draw_confirm(Layer *layer, GContext *ctx) {
     int gone = s_bubble * 70 / 1000;
     char title[80];
     snprintf(title, sizeof(title), "To %s", g_chat.name);
-    graphics_context_set_text_color(ctx, GColorWhite);
+    graphics_context_set_text_color(ctx, g_look.on_accent);
     graphics_draw_text(ctx, title, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
                        GRect(FIT(60, 10, 6), TITLE_Y - asides, b.size.w - 2 * FIT(60, 10, 6), 22), GTextOverflowModeTrailingEllipsis,
                        GTextAlignmentCenter, NULL);
     GRect button = send_button(b);
     button.origin.y += asides + gone;
-    graphics_context_set_fill_color(ctx, GColorWhite);
+    graphics_context_set_fill_color(ctx, g_look.on_accent);
     graphics_fill_rect(ctx, button, BUTTON_HEIGHT / 2, GCornersAll);
     graphics_context_set_text_color(ctx, ACCENT);
     button.origin.y -= 1;
     graphics_draw_text(ctx, "Send", fonts_get_system_font(FONT_BODY_BOLD), button,
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-    draw_hint(ctx, b, GColorWhite, ACCENT, fx_mix(40, 0, s_grow) + gone);
+    draw_hint(ctx, b, g_look.on_accent, ACCENT, fx_mix(40, 0, s_grow) + gone);
   }
 
   if (s_state != SENT && s_state != FAILED) {
@@ -299,10 +301,10 @@ static void draw_confirm(Layer *layer, GContext *ctx) {
       int grow = fx_mix(-20, 0, s_bubble);
       GRect bubble = GRect(box.origin.x - 12 - grow, box.origin.y - 4 - grow, box.size.w + 24 + 2 * grow,
                            box.size.h + 16 + 2 * grow + stretch);
-      graphics_context_set_fill_color(ctx, GColorWhite);
+      graphics_context_set_fill_color(ctx, g_look.on_accent);
       graphics_fill_rect(ctx, bubble, 16, GCornersAll);
       if (stretch) {
-        graphics_context_set_stroke_color(ctx, GColorWhite);
+        graphics_context_set_stroke_color(ctx, g_look.on_accent);
         graphics_context_set_stroke_width(ctx, 3);
         for (int i = -2; i <= 2; i++) {
           int x = b.size.w / 2 + i * b.size.w / 8, top = bubble.origin.y + bubble.size.h + 14 + (i & 1) * 16;
@@ -310,9 +312,9 @@ static void draw_confirm(Layer *layer, GContext *ctx) {
         }
       }
     }
-    graphics_context_set_text_color(ctx, s_bubble > 400 ? ACCENT : GColorWhite);
+    graphics_context_set_text_color(ctx, s_bubble > 400 ? ACCENT : g_look.on_accent);
     graphics_draw_text(ctx, s_text, s_font, box, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-    if (s_state == SENDING && s_bubble >= 1000) fx_dots(ctx, GPoint(b.size.w / 2, BUTTON_Y(b.size.h) + BUTTON_HEIGHT / 2 + 3), GColorWhite, s_dots);
+    if (s_state == SENDING && s_bubble >= 1000) fx_dots(ctx, GPoint(b.size.w / 2, BUTTON_Y(b.size.h) + BUTTON_HEIGHT / 2 + 3), g_look.on_accent, s_dots);
     return;
   }
   draw_result(ctx, b);

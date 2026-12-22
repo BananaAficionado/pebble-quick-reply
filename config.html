@@ -18,6 +18,10 @@
   button:disabled { opacity: .5; }
   code { font-size: 15px; } .dim { color: var(--dim); font-size: 15px; } section > :last-child { margin-bottom: 0; }
   #status { margin: 12px 0 0; } #status:empty, #paired:empty { display: none; }
+  input[type=checkbox] { width: 22px; height: 22px; margin: 0 8px 0 0; vertical-align: -5px; }
+  #accents { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+  #accents button { width: 44px; height: 44px; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 50%; }
+  #accents button[aria-checked=true] { outline: 3px solid var(--dim); outline-offset: 2px; }
   .good { color: var(--good); } .bad { color: var(--bad); }
 </style>
 <h1>Quick Reply</h1>
@@ -32,6 +36,13 @@
   <p id="status" role="status">Connecting to the app…</p>
 </section>
 <section>
+  <h2>Look</h2>
+  <p class="dim">Apps can’t read these from the watch yet, so choose what matches yours.</p>
+  <label><input id="dark" type="checkbox" disabled> Dark mode</label>
+  <div id="accents" role="radiogroup" aria-label="Accent colour"></div>
+  <p class="dim">WhatsApp, Messenger and iMessage keep their own colours.</p>
+</section>
+<section>
   <h2>Open it when a message arrives</h2>
   <ol>
     <li>In Apple's Shortcuts app, add an automation for notifications from your messaging app.</li>
@@ -43,11 +54,38 @@
 <script>
   var $ = function (id) { return document.getElementById(id); };
   var say = function (text, look) { $('status').textContent = text; $('status').className = look || ''; };
+  // The same colours as the watch's Settings, Themes, Accent Color.
+  var accents = { 'Quick Reply blue': '0055aa', Red: 'ff5555', Orange: 'ffaa00', Yellow: 'ffff00', Green: '00ff00', Cyan: '00ffff',
+                  'Light Blue': '00aaff', Periwinkle: 'aaaaff', Purple: 'aa55ff', Magenta: 'ff55ff', Pink: 'ff55aa' };
+  var accent;
+  var choose = function (hex) {
+    accent = hex;
+    [].forEach.call($('accents').children, function (b) { b.setAttribute('aria-checked', b.value === hex); });
+  };
+  var sendLook = function () { Pebble.sendMessage('pkjs', { type: 'look', dark: $('dark').checked, accent: accent }); };
+  Object.keys(accents).forEach(function (name) {
+    var b = document.createElement('button');
+    b.value = accents[name];
+    b.title = name;
+    b.disabled = true;
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-label', name);
+    b.style.background = '#' + b.value;
+    b.onclick = function () { choose(b.value); sendLook(); };
+    $('accents').appendChild(b);
+  });
+  $('dark').onchange = sendLook;
   Pebble.addEventListener('ready', function (e) {
     if (e.target !== 'pkjs') return;
     Pebble.sendMessage('pkjs', { type: 'load' }).then(function (s) {
       $('paired').textContent = s.url ? 'Paired with ' + s.url.replace('http://', '') + '.' : '';
       $('save').disabled = false;
+      if (s.look) {
+        $('dark').checked = s.look.dark;
+        $('dark').disabled = false;
+        [].forEach.call($('accents').children, function (b) { b.disabled = false; });
+        choose(s.look.accent);
+      }
       say('');
     });
   });

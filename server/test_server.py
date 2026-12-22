@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from nacl.bindings import crypto_secretbox, crypto_secretbox_open
 
-from quickreply.__main__ import handler
+from quickreply.__main__ import handler, run
 from quickreply.demo import Demo
 from quickreply import admin, chats
 from quickreply.matrix import Chats, Matrix
@@ -29,7 +29,7 @@ from quickreply.imessage import IMessage
 from quickreply.model import Message, Offline, Thread, Uncertain
 from quickreply.secure import Channel, _derive
 from quickreply.service import Service
-from quickreply.context import Context, Event, Forecast, ICalendars
+from quickreply.context import Context, Event, Forecast, ICalendars, Known
 from quickreply.suggest import Ollama, Waiting, clean, kind_of
 
 KEY = "a1" * 32
@@ -422,6 +422,47 @@ class Unanswered(unittest.TestCase):
         for text in ("Priya, did you bring the tent?", "did you bring the tent priya?"):
             self.assertTrue(self.waiting(("Priya", "yeah!"), ("Sam", text)).elsewhere, text)
         self.assertFalse(self.waiting(("Priya", "yeah!"), ("Sam", "Priya's coming, are you?")).elsewhere)
+
+
+class Reading(unittest.TestCase):
+    def test_opening_or_answering_marks_as_read(self):
+        service = Service([Demo()])
+
+        def unread():
+            return {t["name"]: t["unread"] for t in run(service, {"op": "threads"})[1]["threads"]}
+
+        ids = {t["name"]: t["id"] for t in run(service, {"op": "threads"})[1]["threads"]}
+        first, second = [n for n, u in unread().items() if u][:2]
+        run(service, {"op": "messages", "id": ids[first]})
+        self.assertEqual((unread()[first], unread()[second]), (False, True))
+        run(service, {"op": "reply", "id": ids[second], "text": "Ok", "nonce": "n"})
+        self.assertFalse(unread()[second])
+        for _ in range(8):
+            service.arrive()
+        self.assertTrue(unread()[first], "a new message should show again")
+
+    def test_a_tuned_model_gets_only_the_chat(self):
+        seen = []
+        server, url = serve(fake({("GET", "/api/version"): {}, ("POST", "/api/chat"): {
+            "message": {"content": "Yes, count me in\nNot today, sorry\nLet me check"}}}, seen))
+        self.addCleanup(server.shutdown)
+        got = Ollama([url], "quick-reply:1.7b")("Sam", [Message("1", "Do you want dinner?", 0)])
+        self.assertEqual(got, ["Yes, count me in", "Not today, sorry", "Let me check"])
+        asked = [body["messages"][0]["content"] for _, path, body in seen if path == "/api/chat"]
+        self.assertEqual(asked, ["Sam: Do you want dinner?\n\nThree replies from Me:"])
+
+
+    def test_a_tuned_model_leaves_facts_to_the_other(self):
+        class Knows:
+            def about(self, text, kind):
+                return Known(["Me's flight starts at 6am."], "known")
+        seen = []
+        server, url = serve(fake({("GET", "/api/version"): {}, ("POST", "/api/chat"): {"message": {
+            "content": json.dumps({"answer": "It's at 6am", "short": "6am", "offer": "6am, see you there?"})}}}, seen))
+        self.addCleanup(server.shutdown)
+        got = Ollama([url], "quick-reply:1.7b", context=Knows(), facts_model="qwen3:1.7b")("Sam", [Message("1", "When's your flight?", 0)])
+        self.assertEqual(got, ["It's at 6am", "6am", "6am, see you there?"])
+        self.assertEqual([b["model"] for _, path, b in seen if path == "/api/chat"], ["qwen3:1.7b"])
 
 
 class ChatRooms(unittest.TestCase):

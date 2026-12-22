@@ -1,0 +1,15 @@
+# For Apple's mlx-lm.
+train: true
+fine_tune_type: lora
+mask_prompt: true
+num_layers: 28
+batch_size: 4
+iters: 300  # The error on held-back examples rises after this.
+learning_rate: 3e-5
+lora_parameters: {rank: 16, dropout: 0.1, scale: 10.0}
+max_seq_length: 512
+steps_per_report: 25
+steps_per_eval: 100
+val_batches: -1
+save_every: 100
+seed: 1

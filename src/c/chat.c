@@ -49,14 +49,14 @@ static void draw_content(Layer *layer, GContext *ctx) {
   for (int i = 0; i < s_messages.count; i++) {
     GRect b = s_bubble[i];
     if (s_label[i]) {
-      graphics_context_set_text_color(ctx, GColorDarkGray);
+      graphics_context_set_text_color(ctx, g_look.dim);
       graphics_draw_text(ctx, s_messages.cell[i][1], label_font(),
                          GRect(b.origin.x + PAD_X, b.origin.y - 22, BUBBLE_MAX - 2 * PAD_X, 20),
                          GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
     }
-    graphics_context_set_fill_color(ctx, is_me(i) ? ACCENT : GColorLightGray);
+    graphics_context_set_fill_color(ctx, is_me(i) ? ACCENT : g_look.bubble);
     graphics_fill_rect(ctx, b, 12, GCornersAll);
-    graphics_context_set_text_color(ctx, is_me(i) ? GColorWhite : GColorBlack);
+    graphics_context_set_text_color(ctx, is_me(i) ? g_look.on_accent : g_look.fore);
     graphics_draw_text(ctx, s_messages.cell[i][2], text_font(),
                        GRect(b.origin.x + PAD_X, b.origin.y, b.size.w - 2 * PAD_X + 2, b.size.h),
                        GTextOverflowModeWordWrap, GTextAlignmentLeft, NULL);
@@ -65,13 +65,13 @@ static void draw_content(Layer *layer, GContext *ctx) {
 
 static void draw_top(Layer *layer, GContext *ctx) {
   GRect b = layer_get_bounds(layer);
-  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_context_set_fill_color(ctx, g_look.back);
   graphics_fill_rect(ctx, b, 0, GCornerNone);
-  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_context_set_text_color(ctx, g_look.fore);
   graphics_draw_text(ctx, g_chat.name, fonts_get_system_font(FONT_BODY_BOLD),
                      GRect(FIT(60, 8, 6), FIT(12, 1, 2), b.size.w - 2 * FIT(60, 8, 6), 30), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, NULL);
-  graphics_context_set_stroke_color(ctx, GColorLightGray);
+  graphics_context_set_stroke_color(ctx, g_look.bubble);
   graphics_draw_line(ctx, GPoint(0, b.size.h - 1), GPoint(b.size.w, b.size.h - 1));
 }
 
@@ -86,7 +86,7 @@ void draw_hint(GContext *ctx, GRect b, GColor circle, GColor arrow, int out) {
 }
 
 void draw_select_hint(Layer *layer, GContext *ctx) {
-  draw_hint(ctx, layer_get_bounds(layer), ACCENT, GColorWhite, 0);
+  draw_hint(ctx, layer_get_bounds(layer), ACCENT, g_look.on_accent, 0);
 }
 
 static void open_reply(void) {
@@ -103,8 +103,8 @@ void chat_window_messages(const char *data, const char *error) {
   if (!s_window) return;
   if (!error) table_parse(&s_messages, data);
   bool empty = error || !s_messages.count;
-  window_set_background_color(s_window, error ? ERROR_RED : GColorWhite);
-  text_layer_set_text_color(s_status, error ? GColorWhite : GColorBlack);
+  window_set_background_color(s_window, error ? ERROR_RED : g_look.back);
+  text_layer_set_text_color(s_status, error ? GColorWhite : g_look.fore);
   text_layer_set_text(s_status, error ? error : "No messages");
   layer_set_hidden(text_layer_get_layer(s_status), !empty);
   layer_set_hidden(s_hint, empty || !g_chat.can_reply);
@@ -143,6 +143,7 @@ static void load(Window *window) {
   text_layer_set_font(s_status, fonts_get_system_font(FONT_BODY));
   text_layer_set_text_alignment(s_status, GTextAlignmentCenter);
   text_layer_set_background_color(s_status, GColorClear);
+  text_layer_set_text_color(s_status, g_look.fore);
   text_layer_set_text(s_status, "Loading...");
   layer_add_child(root, text_layer_get_layer(s_status));
 }
@@ -162,6 +163,7 @@ void chat_window_push(void) {
   s_window = window_create();
   window_set_window_handlers(s_window, (WindowHandlers){
     .load = load, .appear = appear, .disappear = disappear, .unload = unload});
+  window_set_background_color(s_window, g_look.back);
   window_stack_push(s_window, true);
   table_free(&g_suggestions);
   g_suggesting = g_chat.can_reply;

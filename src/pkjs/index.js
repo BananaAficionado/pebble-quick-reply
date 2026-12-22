@@ -8,9 +8,29 @@ var ROW = '\x1e', FIELD = '\x1f';
 var MAX_BYTES = 6000;
 var NAMES = { imessage: 'iMessage', gmail: 'Gmail', whatsapp: 'WhatsApp', messenger: 'Messenger', demo: 'Demo' };
 
+// A value cut off half-written counts as none.
+function stored(name, otherwise) {
+  try { return JSON.parse(localStorage.getItem(name)) || otherwise; } catch (e) { return otherwise; }
+}
+
 function settings() {
-  var saved = JSON.parse(localStorage.getItem('settings') || '{}');
+  var saved = stored('settings', {});
   return { url: saved.url || defaults.url, key: saved.key || defaults.key };
+}
+
+function save(changes) {
+  var all = stored('settings', {});
+  for (var k in changes) all[k] = changes[k];
+  localStorage.setItem('settings', JSON.stringify(all));
+}
+
+// Chosen on the settings page, as apps can't see the watch's own accent colour.
+function look() {
+  return stored('settings', {}).look || { dark: false, accent: '0055aa' };
+}
+
+function sendLook() {
+  send({ CMD: 'look', SEQ: 0, ID: '', DATA: pack([[look().dark ? '1' : '0', String(parseInt(look().accent, 16) || 0)]]) });
 }
 
 // Every request goes through here, so nothing leaves the phone unencrypted.
@@ -96,7 +116,7 @@ function sendCanned(canned) {
          DATA: pack(canned.slice(0, 10).map(function (c) { return [clean(c, 100)]; })) });
 }
 
-function seen() { return JSON.parse(localStorage.getItem('seen') || '[]'); }
+function seen() { return stored('seen', []); }
 
 // Shows the latest message as a popup, then keeps watching for more while the popup is open.
 function watchForNew(seq, wait) {
@@ -196,19 +216,24 @@ Pebble.addEventListener('appmessage', function (e) {
 });
 
 Pebble.addEventListener('ready', function () {
+  sendLook();
   send({ CMD: 'ready', SEQ: 0, ID: '' });
 });
 
 Pebble.addEventListener('configmessage', function (e) {
   var m = e.data || {};
   var s = settings();
-  if (m.type === 'load') return e.respond({ url: s.url });
+  if (m.type === 'load') return e.respond({ url: s.url, look: look() });
+  if (m.type === 'look') {
+    save({ look: { dark: !!m.dark, accent: String(m.accent) } });
+    sendLook();
+    return e.respond({});
+  }
   if (m.type !== 'save') return;
   // "address:port#key", as the server's setup.sh prints it.
   var code = String(m.code).replace(/\s+/g, '').match(/^(?:http:\/\/)?([^\/#]+)\/?#([0-9a-fA-F]{64})$/);
   if (!code) return e.respond({ message: "That isn't a whole pairing code. Copy all of it, from the address to the end." });
-  s = { url: 'http://' + code[1], key: code[2].toLowerCase() };
-  localStorage.setItem('settings', JSON.stringify(s));
+  save({ url: 'http://' + code[1], key: code[2].toLowerCase() });
   request({ op: 'threads' }, 20000, function (error, r) {
     e.respond({ ok: !error, message: error || 'Connected and encrypted: ' + r.threads.length + ' conversations.' });
   });

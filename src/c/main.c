@@ -16,8 +16,8 @@ static bool s_open_newest;
 bool g_popup;
 
 static void show_status(const char *text, bool failed) {
-  window_set_background_color(s_window, failed ? ERROR_RED : GColorWhite);
-  text_layer_set_text_color(s_status, failed ? GColorWhite : GColorBlack);
+  window_set_background_color(s_window, failed ? ERROR_RED : g_look.back);
+  text_layer_set_text_color(s_status, failed ? GColorWhite : g_look.fore);
   snprintf(s_message, sizeof(s_message), "%s", text ? text : "");
   text_layer_set_text(s_status, s_message);
   layer_set_hidden(text_layer_get_layer(s_status), !text);
@@ -33,8 +33,7 @@ GColor service_color(const char *service) {
   if (!strcmp(service, "imessage")) return GColorIslamicGreen;
   if (!strcmp(service, "whatsapp")) return GColorJaegerGreen;
   if (!strcmp(service, "messenger")) return GColorBlueMoon;
-  if (!strcmp(service, "gmail")) return GColorOrange;  // Red is kept for errors.
-  return GColorVividCerulean;
+  return ACCENT;
 }
 
 static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *context) {
@@ -62,8 +61,10 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
     dot = (b.size.w - size.w) / 2 - 12;
   }
   graphics_draw_text(ctx, title, font, box, GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
-  graphics_context_set_fill_color(ctx, highlighted ? GColorWhite : service_color(t[1]));
-  graphics_fill_circle(ctx, GPoint(dot, FIT(21, 17, 13)), FIT(5, 5, 4));
+  if (unread) {
+    graphics_context_set_fill_color(ctx, highlighted ? g_look.on_accent : service_color(t[1]));
+    graphics_fill_circle(ctx, GPoint(dot, FIT(21, 17, 13)), FIT(5, 5, 4));
+  }
   graphics_draw_text(ctx, t[3], fonts_get_system_font(FONT_SMALL),
                      GRect(side, FIT(36, 29, 22), b.size.w - side - FIT(side, 8, 6), 22),
                      GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
@@ -71,6 +72,7 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
 
 static void open_chat(int row) {
   const char **t = s_threads.cell[row];
+  t[5] = "0";  // Read now. The server remembers too.
   snprintf(g_chat.id, sizeof(g_chat.id), "%s", t[0]);
   snprintf(g_chat.name, sizeof(g_chat.name), "%s", t[2]);
   g_chat.can_reply = t[6][0] == '1';
@@ -95,6 +97,15 @@ static void on_no_phone(void *unused) {
   else show_status(error, true);
 }
 
+static void apply_look(void) {
+  popup_window_look();
+  if (!s_menu) return;
+  menu_layer_set_normal_colors(s_menu, g_look.back, g_look.fore);
+  menu_layer_set_highlight_colors(s_menu, ACCENT, g_look.on_accent);
+  window_set_background_color(s_window, g_look.back);
+  text_layer_set_text_color(s_status, g_look.fore);
+}
+
 static void on_message(const char *cmd, uint32_t seq, const char *id, const char *data, const char *error) {
   bool current = !strcmp(id, g_chat.id);
   if (!strcmp(cmd, "ready")) {
@@ -102,6 +113,12 @@ static void on_message(const char *cmd, uint32_t seq, const char *id, const char
     s_ready_timer = NULL;
     if (g_popup) comm_request("newest", "", NULL);
     else inbox_refresh();
+  } else if (!strcmp(cmd, "look")) {
+    Table look = {0};
+    table_parse(&look, data);
+    if (look.count) look_set(look.cell[0][0], look.cell[0][1]);
+    table_free(&look);
+    apply_look();
   } else if (!strcmp(cmd, "popup")) {
     popup_window_message(data, error);
   } else if (!strcmp(cmd, "threads") && s_menu) {
@@ -137,7 +154,6 @@ static void load(Window *window) {
   s_menu = menu_layer_create(bounds);
   menu_layer_set_callbacks(s_menu, NULL, (MenuLayerCallbacks){
     .get_num_rows = row_count, .get_cell_height = row_height, .draw_row = draw_row, .select_click = on_select});
-  menu_layer_set_highlight_colors(s_menu, ACCENT, GColorWhite);
   menu_layer_set_click_config_onto_window(s_menu, window);
   layer_add_child(root, menu_layer_get_layer(s_menu));
   s_status = text_layer_create(GRect(EDGE, bounds.size.h / 3, bounds.size.w - 2 * EDGE, bounds.size.h / 2));
@@ -145,6 +161,7 @@ static void load(Window *window) {
   text_layer_set_text_alignment(s_status, GTextAlignmentCenter);
   text_layer_set_background_color(s_status, GColorClear);
   layer_add_child(root, text_layer_get_layer(s_status));
+  apply_look();
   show_status("Loading...", false);
 }
 
@@ -155,6 +172,7 @@ static void unload(Window *window) {
 }
 
 int main(void) {
+  look_init();
   // From a held button, someone is usually answering what just buzzed.
   s_open_newest = launch_reason() == APP_LAUNCH_QUICK_LAUNCH;
   // An iPhone automation opened it because a message arrived.

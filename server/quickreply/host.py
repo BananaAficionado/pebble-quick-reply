@@ -39,7 +39,7 @@ def connectors(env):
 
 def suggester(env, phone_place=lambda: None):
     urls, model = listed(env.get("OLLAMA_URLS")), env.get("OLLAMA_MODEL")
-    return Ollama(urls, model, context=context.build(env, phone_place)) if urls and model else None
+    return Ollama(urls, model, context=context.build(env, phone_place), facts_model=env.get("OLLAMA_FACTS_MODEL")) if urls and model else None
 
 
 class Host:

@@ -75,7 +75,7 @@ static int text_height(const char *text, GFont font, int width) {
 }
 
 static void draw_icon(GContext *ctx, GPoint c, bool mail, GColor behind) {
-  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_context_set_fill_color(ctx, legible_on(behind));
   if (mail) {
     graphics_fill_rect(ctx, GRect(c.x - 17, c.y - 11, 34, 23), 3, GCornersAll);
     graphics_context_set_stroke_color(ctx, behind);
@@ -86,7 +86,7 @@ static void draw_icon(GContext *ctx, GPoint c, bool mail, GColor behind) {
   }
   graphics_fill_rect(ctx, GRect(c.x - 17, c.y - 13, 34, 23), 9, GCornersAll);
   graphics_context_set_stroke_width(ctx, 1);
-  graphics_context_set_stroke_color(ctx, GColorWhite);
+  graphics_context_set_stroke_color(ctx, legible_on(behind));
   for (int i = 0; i < 7; i++) {
     graphics_draw_line(ctx, GPoint(c.x - 10, c.y + 9 + i), GPoint(c.x - 2 - i, c.y + 9 + i));
   }
@@ -97,7 +97,7 @@ static void draw_flood(GContext *ctx, int width, int height, int bulge, GColor c
   graphics_context_set_fill_color(ctx, color);
   if (height > 0) graphics_fill_rect(ctx, GRect(0, 0, width, height), 0, GCornerNone);
   graphics_context_set_stroke_width(ctx, 1);
-  graphics_context_set_stroke_color(ctx, bulge > 0 ? color : GColorWhite);
+  graphics_context_set_stroke_color(ctx, bulge > 0 ? color : g_look.back);
   for (int x = 0; bulge && x < width; x++) {
     int from_middle = 2 * x - width;
     int depth = bulge - bulge * from_middle / width * from_middle / width;
@@ -116,14 +116,14 @@ static void draw_content(Layer *layer, GContext *ctx) {
   if (loaded && s_open > 0) {
     // The words ride up behind the edge of the colour.
     int y = BANNER + 2 + fx_mix(150, 0, s_open);
-    graphics_context_set_text_color(ctx, GColorBlack);
+    graphics_context_set_text_color(ctx, g_look.fore);
     graphics_draw_text(ctx, m[2], name_font(), GRect(SIDE - FIT(10, 0, 0), y, width + FIT(20, 0, 0), NAME_HEIGHT),
                        GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
     y += NAME_HEIGHT + fx_mix(60, 0, s_open);
     int h = s_body_height;
     graphics_draw_text(ctx, m[3], body_font(), GRect(SIDE, y, width, h + 8), GTextOverflowModeWordWrap,
                        TEXT_ALIGN, NULL);
-    graphics_context_set_text_color(ctx, GColorDarkGray);
+    graphics_context_set_text_color(ctx, g_look.dim);
     graphics_draw_text(ctx, m[4], fonts_get_system_font(FONT_SMALL), GRect(SIDE, y + h + 8, width, 22),
                        GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
   }
@@ -145,7 +145,7 @@ static void draw_content(Layer *layer, GContext *ctx) {
 }
 
 static void draw_popup_hint(Layer *layer, GContext *ctx) {
-  draw_hint(ctx, layer_get_bounds(layer), ACCENT, GColorWhite, fx_mix(40, 0, s_open));
+  draw_hint(ctx, layer_get_bounds(layer), ACCENT, g_look.on_accent, fx_mix(40, 0, s_open));
 }
 
 static void on_open_step(int p) {
@@ -322,9 +322,16 @@ static void unload(Window *window) {
   s_window = NULL;
 }
 
+void popup_window_look(void) {
+  if (!s_window) return;
+  window_set_background_color(s_window, g_look.back);
+  layer_mark_dirty(s_content);
+}
+
 void popup_window_push(void) {
   s_window = window_create();
   window_set_window_handlers(s_window, (WindowHandlers){
     .load = load, .appear = appear, .disappear = disappear, .unload = unload});
+  window_set_background_color(s_window, g_look.back);
   window_stack_push(s_window, false);
 }

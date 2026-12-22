@@ -190,7 +190,7 @@ class Waiting:
                 if mine and not self.elsewhere and ANSWERS.search(last.text.replace("\u2019", "'")):
                     end = mine[-1]
                     first = run(end)
-        chosen = open_[first:end + 1]
+        chosen = self.chosen = open_[first:end + 1]
         self.text = "\n".join(m.text for m in chosen)[-600:]
         self.asked = [m for m in chosen if asks(m)]
         self.before = messages[:start + first][-4:]
@@ -231,26 +231,60 @@ def clean(replies, message="", chat=None):
     return out[:3]
 
 
+def lines(messages, thread_name):
+    return "\n".join("%s: %s" % ("Me" if m.me else (m.who or thread_name), m.text[:300]) for m in messages)
+
+
+def short_prompt(waiting, thread_name, facts=""):
+    """All that a model tuned for this needs. Its examples in tuning/ are written with this too."""
+    chat = lines(waiting.before + waiting.chosen + waiting.since, thread_name)
+    return "%s%s\n\nThree replies from Me:" % (chat, "\n\nMe knows: " + facts if facts else "")
+
+
 class Ollama:
     """Tries each server in turn, so a fast machine that is sometimes off can go first."""
 
-    def __init__(self, urls, model, timeout=45, context=None):
+    def __init__(self, urls, model, timeout=45, context=None, facts_model=None):
         # Ollama runs models tagged "cloud" on its own servers, which would send messages there.
-        if "cloud" in model.rpartition(":")[2].lower():
-            raise ValueError("%s is a cloud model; choose one that runs locally" % model)
+        for name in filter(None, (model, facts_model)):
+            if "cloud" in name.rpartition(":")[2].lower():
+                raise ValueError("%s is a cloud model; choose one that runs locally" % name)
         self._context = context
         self._urls, self._model, self._timeout = [u.rstrip("/") for u in urls], model, timeout
+        self._tuned = model.rpartition("/")[2].startswith("quick-reply")
+        # The tuned model reads calendars and forecasts worse than the model it was made from, given examples.
+        self._facts_model = facts_model if self._tuned else model
 
     def _ask(self, url, system, turns, schema, temperature, most):
         body = json.dumps({
-            "model": self._model, "stream": False, "think": False, "format": schema,
+            "model": self._facts_model, "stream": False, "think": False, "format": schema,
             "options": {"temperature": temperature, "num_predict": most, "num_ctx": 2048},
             "messages": [{"role": "system", "content": system}] + [
                 {"role": "assistant" if i % 2 else "user", "content": t} for i, t in enumerate(turns)],
-        }).encode()
-        request = urllib.request.Request(url + "/api/chat", data=body, headers={"Content-Type": "application/json"})
+        })
+        return json.loads(self._post(url, body))
+
+    def warm(self):
+        """Has the models loaded, so the first message doesn't wait for that."""
+        for model in {self._model, self._facts_model} - {None}:
+            for url in self._urls:
+                try:
+                    self._post(url, json.dumps({"model": model, "messages": [], "stream": False, "options": {"num_ctx": 2048}}))
+                    break
+                except (OSError, ValueError, KeyError):
+                    continue
+
+    def _post(self, url, body):
+        request = urllib.request.Request(url + "/api/chat", data=body.encode(), headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(request, timeout=self._timeout) as response:
-            return json.loads(json.load(response)["message"]["content"])
+            return json.load(response)["message"]["content"]
+
+    def _ask_tuned(self, url, waiting, thread_name, facts):
+        """The three replies, one to a line."""
+        body = json.dumps({
+            "model": self._model, "stream": False, "options": {"temperature": 0.3, "num_predict": 100, "num_ctx": 2048},
+            "messages": [{"role": "user", "content": short_prompt(waiting, thread_name, facts)}]})
+        return [line for line in self._post(url, body).splitlines() if line.strip()][:3]
 
     def __call__(self, thread_name, messages, why=None):
         """Up to three replies. `why` is filled with what they were based on."""
@@ -268,32 +302,42 @@ class Ollama:
             why["kind"] = "elsewhere"
             return []
 
-        def lines(some):
-            return "\n".join("%s: %s" % ("Me" if m.me else (m.who or thread_name), m.text[:300]) for m in some)
-
         for url in self._urls:
             try:
                 urllib.request.urlopen(url + "/api/version", timeout=1.5).close()
                 text = waiting.text
                 kind = "several" if len(waiting.asked) > 1 else kind_of(text)
-                chat = lines(waiting.before + waiting.since)
+                chat = lines(waiting.before + waiting.since, thread_name)
                 new = "New message: " + text
-                shown = "Earlier chat:\n%s\n\n%s" % (lines(waiting.before), new) if waiting.before else new
+                shown = "Earlier chat:\n%s\n\n%s" % (lines(waiting.before, thread_name), new) if waiting.before else new
                 if waiting.since:
-                    shown += "\nOthers have answered:\n" + lines(waiting.since)
+                    shown += "\nOthers have answered:\n" + lines(waiting.since, thread_name)
                 sorting = [t for kind, (_, _, examples) in KINDS.items() if kind not in GIVEN for message, _ in examples
                            for t in ("New message: " + message, json.dumps({"kind": kind}))]
                 asking = "?" in text or "\uff1f" in text
                 likely = [k for k in KINDS if k not in ("choice",) + GIVEN and (asking or k not in ("question", "check_in"))]
+                if self._tuned:
+                    kind = kind or "other"
                 kind = kind or self._ask(
                     url, SORT, sorting + [new], object_of({"kind": {"enum": likely}}), 0, 20)["kind"]
                 known = self._context.about(text, "yes_no" if kind == "several" else kind) if self._context else None
                 if known and kind == "several":
                     known.kind = ""  # What Me knows answers only part of it.
-                about, slots, examples = KINDS[known and known.kind or kind]
                 facts = " ".join(known.facts) if known else ""
                 why.update(kind=known and known.kind or kind, facts=list(known.facts) if known else [],
                            plans=bool(known and (known.first or known.fixed)))
+                if self._tuned and not (facts and self._facts_model):
+                    drafts = dict(enumerate(self._ask_tuned(url, waiting, thread_name, facts)))
+                    # To a yes or no question it answers in this order.
+                    order = ["yes", "no", "unsure"]
+                    if known:
+                        drafts.update((order.index(k), v) for k, v in known.fixed.items())
+                    first = order.index(known.first) if known and known.first in order else None
+                    replies = clean([drafts[i] for i in sorted(drafts, key=lambda i: i != first)], text, "\n".join((chat, text, facts)))
+                    if replies:
+                        return replies
+                    continue
+                about, slots, examples = KINDS[known and known.kind or kind]
                 system = WRITE % (about, "\n".join("%s: %s" % s for s in slots.items()))
                 turns = [t for message, answer in examples for t in ("New message: " + message, json.dumps(answer))]
                 drafts = self._ask(url, system, turns + [shown + ("\nWhat Me knows: %s Fit the replies to this, briefly." % facts if facts else "")
