@@ -10,6 +10,9 @@ import uuid
 
 from .model import Message, Offline, Thread, Uncertain
 
+PAGE = 1000  # The most BlueBubbles gives at once.
+LATEST = 15  # As many as the watch lists.
+
 
 def _key(address):
     """One form for a phone number however it was typed: its last nine digits."""
@@ -68,13 +71,16 @@ class IMessage:
                        "" if me or not handle else self._name(handle).split()[0])
 
     def threads(self):
-        chats = self._call("POST", "chat/query", {
-            "limit": 12, "offset": 0, "with": ["lastMessage"], "sort": "lastmessage"}) or []
+        # BlueBubbles sorts only within each page, so every page is needed to find the latest chats.
+        chats, page = [], None
+        while page is None or len(page) == PAGE:
+            page = self._call("POST", "chat/query", {
+                "limit": PAGE, "offset": len(chats), "with": ["lastMessage"], "sort": "lastmessage"}) or []
+            chats += page
+        chats = sorted((c for c in chats if c.get("lastMessage")), key=lambda c: -(c["lastMessage"].get("dateCreated") or 0))
         out = []
-        for chat in chats:
-            last = chat.get("lastMessage")
-            if not last:
-                continue
+        for chat in chats[:LATEST]:
+            last = chat["lastMessage"]
             people = [self._name(p["address"]) for p in chat.get("participants") or []]
             name = chat.get("displayName") or ", ".join(people) or chat.get("chatIdentifier", "?")
             m = self._message(last)

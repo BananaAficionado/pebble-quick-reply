@@ -349,6 +349,13 @@ class IMessages(unittest.TestCase):
                          ("POST", "/api/v1/chat/query"): {"data": [self.chat, group]}})
         self.assertEqual([(t.name == "Hike", t.group) for t in im.threads()], [(False, False), (True, True)])
 
+    def test_the_latest_chats_are_listed_wherever_they_are(self):
+        chats = [dict(self.chat, guid="c%d" % i, lastMessage=dict(self.chat["lastMessage"], guid="m%d" % i, dateCreated=i * 1000))
+                 for i in range(1, 38)] + [dict(self.chat, guid="empty", lastMessage=None)]
+        im = self.start({("GET", "/api/v1/contact"): {"data": []}, ("POST", "/api/v1/chat/query"): {"data": chats}})
+        self.assertEqual([t.ts for t in im.threads()], list(range(37, 22, -1)))
+        self.assertGreater(self.seen[0][2]["limit"], 37)
+
     def test_names_come_from_contacts_and_tapbacks_are_dropped(self):
         im = self.start({
             ("GET", "/api/v1/contact"): {"data": [{"displayName": "Ana Ruiz", "phoneNumbers": [{"address": "0400 111 222"}]}]},
