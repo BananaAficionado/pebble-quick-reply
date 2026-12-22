@@ -242,21 +242,22 @@ function opening() {
   const part = (title, list) => [el('h3', null, title), list];
   const more = (title, ...body) => el('details', null, el('summary', null, title), ...body);
   return card('activity', 'Open it when a message arrives', 'A shortcut on your iPhone opens Quick Reply on the watch. It needs iOS 27, and takes about three minutes.', null,
+    el('p', null, 'When it’s done, it should look like this:'), el('img.phone', { src: '/shortcut.svg', alt: 'The finished shortcut. When I receive a notification from Messages, Messenger or WhatsApp. Launch Quick Reply on watch. Marker A is the arrow after the apps, B is the i at the bottom, and C is the play button.' }),
     part('Make the shortcut', steps(
       ['Install Quick Reply on the watch and open it once. Then open Apple’s ', 'Shortcuts', ' app on the iPhone.'],
       ['Tap ', '+', '. If it asks what the shortcut should do, tap ', 'Edit', ' at the top right.'],
       ['In the list of actions, tap ', 'Automation', ', then ', 'Notification', '.'],
-      ['Tap ', 'App', ' and choose your messaging apps, such as WhatsApp, Messenger and Messages. If it only takes one, make a shortcut for each.'],
+      ['Tap ', 'App', ' and choose a messaging app, then tap ', '+', ' to add the others. You don’t need a filter.'],
       ['Tap the search bar at the bottom, search for ', 'Launch Watch App', ' and add ', 'Launch Watch App on Watch', ', from Pebble.'],
       ['Tap ', 'Watch App', ' in that action and choose ', 'Quick Reply', '.'])),
     part('Make it run silently', steps(
-      ['Tap the small arrow ', '›', ' beside “When I receive a notification”.'],
+      ['Tap the ', '›', ' after your apps, marked ', 'A', ' in the picture.'],
       ['Turn ', 'Automation', ' on.'],
       ['Turn ', 'Notify', ' off. This stops the banner each time the shortcut runs.'],
       ['If you see ', 'Confirm Before Run', ', turn it off too, or the iPhone asks you every time.'],
-      ['Tap ', 'ⓘ', ', then ', 'Privacy', ', and turn on ', 'Allow Running When Locked', '.'])),
+      ['Tap ', 'ⓘ', ' at the bottom, marked ', 'B', '. Then tap ', 'Privacy', ', and turn on ', 'Allow Running When Locked', '.'])),
     part('Try it', steps(
-      ['Press ', 'Send a test', ' on this page, then tap ', '▶', ' on the shortcut. The test should open on the watch. If the iPhone asks for permission, choose ', 'Always Allow', '.'],
+      ['Press ', 'Send a test', ' on this page, then tap ', '▶', ' in the shortcut, marked ', 'C', '. The test should open on the watch. If the iPhone asks for permission, choose ', 'Always Allow', '.'],
       ['Tap back. It saves by itself.'],
       ['In the Pebble app, open ', 'Notifications', ' and mute the same messaging apps, so each message shows once. They still alert you on the iPhone.'],
       ['Lock the iPhone and have someone message you.'])),

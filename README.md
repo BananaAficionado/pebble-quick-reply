@@ -74,10 +74,12 @@ Pebble app.
 
 **4. Open it when a message arrives.** This needs iOS 27. In Apple's Shortcuts app:
 
+<img src="server/quickreply/static/shortcut.svg" width="300" alt="The finished shortcut. When I receive a notification from Messages, Messenger or WhatsApp. Launch Quick Reply on watch. Marker A is the arrow after the apps, B is the i at the bottom, and C is the play button.">
+
 1. Tap **+**, then **Edit** if it asks what the shortcut should do.
 2. Tap **Automation**, then **Notification**, and choose your messaging apps under **App**.
 3. Search for **Launch Watch App on Watch**, add it and choose **Quick Reply**.
-4. Tap **›** beside the trigger. Turn **Automation** on and **Notify** off, so no banner shows when it runs.
+4. Tap **›** after your apps. Turn **Automation** on and **Notify** off, so no banner shows when it runs.
 5. Tap **ⓘ**, then **Privacy**, and turn on **Allow Running When Locked**.
 6. Tap **▶** once and choose **Always Allow** if asked.
 

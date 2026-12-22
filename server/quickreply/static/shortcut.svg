@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 48 393 550" font-family="-apple-system, system-ui, 'Segoe UI', Roboto, sans-serif" font-size="19.500" font-weight="500" fill="#fff">
+  <defs>
+    <linearGradient id="fade"><stop offset=".6" stop-color="#28343e"/><stop offset="1" stop-color="#28343e" stop-opacity="0"/></linearGradient>
+    <g id="x"><circle r="11" fill="#48484a"/><path d="M-4-4l8 8M4-4l-8 8" stroke="#1c1c1e" stroke-width="2" stroke-linecap="round"/></g>
+  </defs>
+  <rect y="48" width="393" height="550" rx="28" fill="#000"/>
+  <circle cx="38" cy="81" r="22" fill="#1c1c1e"/><path d="M42 72l-9 9 9 9" fill="none" stroke="#fff" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="89" y="69" width="24" height="24" rx="6" fill="#3f86f7"/><path d="M96 86v-2a4 4 0 0 1 4-4h7M103.500 76.500L107 80l-3.500 3.500" fill="none" stroke="#fff" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="120" y="87" font-size="17" font-weight="600" textLength="156">Launch Quick Reply</text>
+  <circle cx="292" cy="81" r="8.500" fill="#3a3a3c"/><path d="M288.500 79.500l3.500 3.500 3.500-3.500" fill="none" stroke="#aeaeb2" stroke-width="1.600" stroke-linecap="round"/>
+  <circle cx="355" cy="81" r="22" fill="#1c1c1e"/><g fill="none" stroke="#fff" stroke-width="1.600"><ellipse cx="355" cy="81" rx="11" ry="6"/><ellipse cx="355" cy="81" rx="11" ry="6" transform="rotate(60 355 81)"/><ellipse cx="355" cy="81" rx="11" ry="6" transform="rotate(120 355 81)"/></g>
+
+  <rect x="16" y="129" width="361" height="199" rx="28" fill="#2c2c2e"/>
+  <path d="M43 149a6 6 0 0 0-6 6v4l-2 3.500h16l-2-3.500v-4a6 6 0 0 0-6-6zM40.500 164h5a2.500 2 0 0 1-5 0z" fill="#ef5350"/><circle cx="48" cy="151" r="3.800" fill="#ef5350" stroke="#2c2c2e" stroke-width="1.500"/>
+  <text x="66" y="163" textLength="146">When I receive a</text><use href="#x" x="349" y="156"/>
+  <text x="32" y="195" textLength="147">notification from</text>
+  <rect x="188" y="175" width="126" height="27" rx="7" fill="#28343e"/><rect x="194" y="179.500" width="18" height="18" rx="4.500" fill="#5bd769"/><ellipse cx="203" cy="188" rx="6.300" ry="5.200"/><path d="M198.500 190l-.8 4 4-1.500z"/>
+  <text x="217" y="195" fill="#4292fa" textLength="91">Messages</text><text x="317" y="195">,</text><rect x="330" y="175" width="43" height="27" rx="7" fill="url(#fade)"/>
+  <path d="M16 207h138a7 7 0 0 1 7 7v13a7 7 0 0 1-7 7H16z" fill="#28343e"/><rect x="32" y="211.500" width="18" height="18" rx="4.500"/><ellipse cx="41" cy="220.200" rx="6.800" ry="6.300" fill="#2f6bff"/><path d="M36.800 226.500v-4l3.500 2z" fill="#2f6bff"/><path d="M37 222l3-3 2.200 1.800 2.900-2.300" fill="none" stroke="#fff" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="55" y="227" fill="#4292fa" textLength="99">Messenger</text><text x="169" y="227" textLength="18">or</text><rect x="195" y="207" width="177" height="27" rx="7" fill="url(#fade)"/>
+  <path d="M16 239h132a7 7 0 0 1 7 7v13a7 7 0 0 1-7 7H16z" fill="#28343e"/><rect x="32" y="243.500" width="18" height="18" rx="4.500" fill="#4fce5d"/><circle cx="41.300" cy="252.300" r="5.700" fill="none" stroke="#fff" stroke-width="1.300"/><path d="M35 258.800l1.200-4 2.700 2.800z"/><path d="M39.200 250.200c0 2.500 1.800 4.200 4.300 4.300" fill="none" stroke="#fff" stroke-width="1.700" stroke-linecap="round"/>
+  <text x="55" y="259" fill="#4292fa" textLength="94">WhatsApp</text>
+  <rect x="161" y="239" width="31" height="27" rx="7" fill="#28343e"/><path d="M170 252.500h13M176.500 246v13" stroke="#4292fa" stroke-width="1.800" stroke-linecap="round"/>
+  <g fill="none" stroke="#4292fa" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"><circle cx="214" cy="252.500" r="9.700"/><path d="M212.300 248.300l4 4.200-4 4.200"/><circle cx="42" cy="305" r="8"/><path d="M38.500 305h7M42 301.500v7"/></g>
+  <path d="M16 280h361" stroke="#48484a" stroke-width="1.500"/><text x="60" y="311" font-size="17" font-weight="400" fill="#4292fa" textLength="73">Add Filter</text>
+
+  <rect x="16" y="349" width="361" height="87" rx="28" fill="#2c2c2e"/>
+  <rect x="32" y="364.500" width="23" height="23" rx="5.500" fill="#e9573f"/><circle cx="43.500" cy="376" r="6.800" fill="none" stroke="#fff"/><circle cx="50.700" cy="368.800" r="1.700" fill="none" stroke="#5a1a10"/><path d="M42 385h3" stroke="#5a1a10"/>
+  <text x="66" y="383" textLength="65">Launch</text><rect x="140" y="362.500" width="119" height="27" rx="7" fill="#28343e"/><text x="146" y="383" fill="#4292fa" textLength="107">Quick Reply</text><text x="267" y="383" textLength="22">on</text><use href="#x" x="349" y="376"/>
+  <text x="32" y="415" textLength="54">watch</text>
+
+  <rect x="20" y="460" width="353" height="124" rx="34" fill="#222224" stroke="#3a3a3c"/><rect x="167" y="466" width="60" height="4" rx="2" fill="#636366"/>
+  <rect x="40" y="478" width="313" height="44" rx="22" fill="#333335"/><g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="60.500" cy="498.500" r="6"/><path d="M65 503l5 5"/><rect x="325" y="490" width="6.500" height="12" rx="3.200" stroke-width="1.600"/><path d="M322 499a6.300 6.300 0 0 0 12.600 0M328.300 505.500v3" stroke-width="1.600"/></g>
+  <text x="80" y="506" font-size="17" font-weight="400" fill="#8e8e93">Search</text>
+  <g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g stroke="#5a5a5e"><path d="M59 543l-5 5 5 5M54 548h14a5.500 5.500 0 0 1 0 11h-3M135 543l5 5-5 5M140 548h-14a5.500 5.500 0 0 0 0 11h3"/></g><g stroke="#fff"><circle cx="197" cy="551" r="10.500"/><path d="M195.300 549.500h2v6.500M195 556h4.600"/><path d="M259 547h-1.500a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-8a3 3 0 0 0-3-3H267M263 554v-15M258.500 543l4.500-4.500 4.500 4.500"/></g></g><circle cx="197" cy="546" r="1.300"/><path d="M322 542.500v17a1.500 1.500 0 0 0 2.300 1.300l14-8.500a1.500 1.500 0 0 0 0-2.600l-14-8.500a1.500 1.500 0 0 0-2.300 1.300z"/>
+
+  <g font-size="13" font-weight="700" text-anchor="middle"><g fill="#ffcc00"><circle cx="238" cy="252.500" r="9.500"/><circle cx="222" cy="551" r="9.500"/><circle cx="353" cy="551" r="9.500"/></g><g fill="#000"><text x="238" y="257">A</text><text x="222" y="555.500">B</text><text x="353" y="555.500">C</text></g></g>
+</svg>

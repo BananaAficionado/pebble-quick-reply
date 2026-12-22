@@ -705,6 +705,14 @@ class ManagementPage(unittest.TestCase):
         self.assertEqual(self.call("save_basics", {"address": "a\nQR_KEY=0", "timezone": "Europe/London"})[0], 400)
         self.assertEqual(self.settings.all()["QR_KEY"], KEY)
 
+    def test_both_pages_show_the_same_shortcut(self):
+        here = Path(__file__).parent
+        picture = (here / "quickreply/static/shortcut.svg").read_text().strip()
+        with urllib.request.urlopen(self.url + "/shortcut.svg", timeout=5) as r:
+            self.assertEqual((r.headers["Content-Type"], r.read().decode().strip()), ("image/svg+xml", picture))
+        if (here / "../config.html").exists():
+            self.assertIn(picture, (here / "../config.html").read_text())
+
     def test_demo_turns_off_and_on(self):
         self.sign_in()
         self.assertEqual(self.call("state")[1]["conversations"], 3)
