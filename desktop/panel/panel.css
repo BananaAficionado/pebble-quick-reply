@@ -1,0 +1,39 @@
+:root {
+  color-scheme: light dark;
+  --page: #f6f8fb; --card: #fff; --line: #dfe5ec; --text: #17212c; --dim: #5b6876; --blue: #0055aa; --soft: #e3eefa; --on-blue: #fff;
+  --good: #15803d; --bad: #b91c1c; --warn: #92600a;
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Cantarell, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #141c25; --card: #1c2733; --line: #2c3947; --text: #e8eef4; --dim: #9aa8b6; --blue: #59a9f2; --soft: #173350; --on-blue: #06182a; --good: #5bd188; --bad: #ff8a8a; --warn: #f0be60; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; color: var(--text); cursor: default; user-select: none; -webkit-user-select: none; }
+button { font: inherit; color: inherit; }
+small { display: block; font-size: 12.5px; color: var(--dim); } small.good { color: var(--good); } small.bad { color: var(--bad); } small.warn { color: var(--warn); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.grow { flex: 1; min-width: 0; }
+
+.panel main { height: 100vh; padding: 14px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; background: var(--page); border: 1px solid var(--line); border-radius: 13px; }
+header { display: flex; align-items: center; gap: 11px; } header img { width: 36px; height: 36px; } header b { font-size: 15.5px; }
+.dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--dim); } .dot.good { background: var(--good); } .dot.bad { background: var(--bad); } .dot.warn { background: var(--warn); }
+.panel button { padding: 7px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-weight: 550; } .panel button:hover { border-color: var(--dim); } .panel button:disabled { opacity: .5; }
+nav { background: var(--card); border: 1px solid var(--line); border-radius: 11px; overflow: hidden; }
+.panel .row { display: flex; width: 100%; align-items: center; gap: 11px; padding: 9px 11px; border: 0; border-radius: 0; text-align: left; } .row + .row { border-top: 1px solid var(--line) !important; } .panel .row:hover { background: var(--soft); }
+.row small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.badge { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--soft); color: var(--blue); } .badge svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.more { color: var(--dim); font-size: 18px; }
+.empty { padding: 26px 16px; text-align: center; color: var(--dim); background: var(--card); border: 1px solid var(--line); border-radius: 11px; }
+.buttons { display: flex; gap: 8px; } .buttons button { flex: 1; }
+.panel button.main, .waiting button { background: var(--blue); border-color: var(--blue); color: var(--on-blue); }
+.told { margin: 0; font-size: 12.5px; text-align: center; color: var(--good); }
+.toggles { display: grid; gap: 7px; padding: 2px; } .toggle { display: flex; align-items: center; justify-content: space-between; }
+.toggle input { position: absolute; opacity: 0; } .toggle i { width: 34px; height: 20px; border-radius: 99px; background: var(--line); position: relative; transition: background .15s; }
+.toggle i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #0004; transition: transform .15s; }
+.toggle input:checked + i { background: var(--blue); } .toggle input:checked + i::after { transform: translateX(14px); } .toggle input:focus-visible + i { outline: 2px solid var(--blue); outline-offset: 2px; }
+footer { display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding: 0 2px; } .panel button.link { padding: 2px 4px; border: 0; background: none; color: var(--dim); } .panel button.link:hover { color: var(--text); }
+
+.waiting { background: var(--page); } .waiting main { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
+.waiting img { width: 72px; } .waiting p { margin: 0; max-width: 380px; color: var(--dim); } .waiting button { padding: 9px 18px; border: 0; border-radius: 9px; font-weight: 600; }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

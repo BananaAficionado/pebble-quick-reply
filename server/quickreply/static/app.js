@@ -7,6 +7,7 @@ const ICONS = {
   accounts: 'M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z',
   suggestions: 'M12 3l1.900 5.100L19 10l-5.100 1.900L12 17l-1.900-5.100L5 10l5.100-1.900zM19 16l.8 2.200L22 19l-2.200.8L19 22l-.8-2.200L16 19l2.200-.8z',
   activity: 'M3 12h4l3-8 4 16 3-8h4',
+  usage: 'M4 20h16M7 16v-5M12 16V5M17 16v-8',
   settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
   server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
   mail: 'M3 5h18v14H3zM3 6l9 7 9-7',
@@ -14,8 +15,10 @@ const ICONS = {
   weather: 'M7 18a4 4 0 1 1 .7-7.900A5.500 5.500 0 0 1 18 11.500a3.300 3.300 0 0 1-.5 6.500z',
   out: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h9',
 };
-const VIEWS = [['overview', 'Overview'], ['phone', 'Phone'], ['accounts', 'Accounts'], ['suggestions', 'Suggestions'], ['activity', 'Activity'], ['settings', 'Settings']];
+const VIEWS = [['overview', 'Overview'], ['phone', 'Phone'], ['accounts', 'Accounts'], ['suggestions', 'Suggestions'], ['usage', 'AI usage'], ['activity', 'Activity'], ['settings', 'Settings']];
 const KINDS = { yes_no: 'a yes or no question', choice: 'a choice', question: 'a question', forecast: 'a question about the weather', known: 'a question about your plans', check_in: 'a check-in', upset: 'someone upset', good_news: 'good news', thanks: 'thanks', bad_news: 'bad news', update: 'an update' };
+
+const GUIDE = 'https://github.com/BananaAficionado/pebble-quick-reply/blob/main/docs/';
 
 let state = null, view = 'overview', timer = null;
 const app = document.getElementById('app');
@@ -56,6 +59,21 @@ function lasting(s) {
   if (s < 3600) return Math.max(1, Math.floor(s / 60)) + ' min';
   if (s < 172800) return Math.floor(s / 3600) + ' h';
   return Math.floor(s / 86400) + ' days';
+}
+
+const nf = (n) => Math.round(n).toLocaleString();
+const secs = (ms) => (ms / 1000).toFixed(1) + ' s';
+const money = (n) => '$' + (n && n < 0.1 ? n.toFixed(4) : n.toFixed(2));
+// The desktop app opens these in the browser.
+const out = (url, text) => el('a.ext', { href: url, target: '_blank', rel: 'noopener noreferrer' }, text);
+// Asks before something that can't be undone. Not confirm(), which an app's window may not have.
+function sure(text, yes) {
+  return new Promise((done) => {
+    const d = el('dialog.ask', { onclose: () => { d.remove(); done(d.returnValue === 'yes'); } }, el('p', null, text),
+      el('.row', null, el('button.b.danger', { type: 'button', onclick: () => d.close('yes') }, yes), el('button.b', { type: 'button', onclick: () => d.close('') }, 'Cancel')));
+    document.body.append(d);
+    d.showModal();
+  });
 }
 
 let toastTimer;
@@ -178,7 +196,8 @@ function chat(name, title, about) {
         el('p.small', null, 'Facebook sometimes refuses it. First look for a “Was this you?” message from Facebook, approve it, and try again. If it still won’t, a computer’s browser can do it in about five steps.'), begin('facebook'))]));
   panel.append(ways);
   return card('accounts', title, about, accountStatus(a), a.connecting ? el('p', null, 'Connecting. This can take a minute, and this page will update.') : a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null,
-    !a.ready ? el('p', null, 'On the server, run ', el('code', null, './quick-reply chats'), ' to add this.') : a.on ? el('.row', null, action('Disconnect', 'danger', async () => { if (confirm('Disconnect ' + title + '?')) changed(await call('chat_remove', { name }), 'Disconnected.'); }, error)) : panel, error);
+    !a.ready ? (state.desktop ? el('p', null, 'This needs the server version, which runs in Docker. ', out(GUIDE + 'server.md', 'See how'), '. This computer can be the server.')
+      : el('p', null, 'On the server, run ', el('code', null, './quick-reply chats'), ' to add this.')) : a.on ? el('.row', null, action('Disconnect', 'danger', async () => { if (await sure('Disconnect ' + title + '?', 'Disconnect')) changed(await call('chat_remove', { name }), 'Disconnected.'); }, error)) : panel, error);
 }
 // Only the cookies that were asked for leave the browser, from whatever way they were copied.
 function pickCookies(text, fields) {
@@ -210,7 +229,13 @@ function accountStatus(a) {
   if (a.connecting) return pill('Connecting', 'warn');
   return a.ok ? pill('Connected', 'good') : pill('Offline', 'bad');
 }
-const modelReady = () => state.servers.some((s) => s.up && s.models.includes(state.model));
+const cloudAi = () => state.ai.providers[state.ai.kind];
+const aiName = (kind) => (kind === 'ollama' ? 'Ollama' : (state.ai.providers[kind] || {}).title || kind);
+function aiStatus() {
+  if (state.ai.kind === 'off' || (state.ai.kind === 'ollama' && !state.model)) return ['', 'Off'];
+  if (state.ai.kind === 'ollama') return state.servers.some((s) => s.up && s.models.includes(state.model)) ? ['good', 'Ready'] : ['bad', 'Not ready'];
+  return !cloudAi().ready ? ['bad', 'Not ready'] : state.ai.problem ? ['bad', 'Having trouble'] : ['good', aiName(state.ai.kind)];
+}
 const paired = () => state.phone_seen && state.now - state.phone_seen < 86400;
 
 // A made-up message, and how far it has got.
@@ -275,20 +300,22 @@ const pages = {
   overview() {
     const a = state.accounts, on = Object.values(a).filter((x) => x.on), broken = on.filter((x) => !x.ok);
     const services = on.length ? (broken.length ? ['bad', broken.length + ' offline'] : ['good', on.length + ' connected']) : state.demo ? ['warn', 'Demo only'] : ['bad', 'None yet'];
-    const model = !state.model ? ['', 'Off'] : modelReady() ? ['good', 'Ready'] : ['bad', 'Not ready'];
+    const model = aiStatus();
     const phone = paired() ? ['good', 'Seen ' + ago(state.phone_seen).toLowerCase()] : ['warn', state.phone_seen ? 'Not seen today' : 'Not seen yet'];
     const stop = (name, title, [look, text], to) => el('a.stop', { href: '#' + to }, el('.badge' + (look ? '.' + look : ''), null, icon(name)), el('b', null, title), el('span.dim.small', null, text));
     const link = (s) => el('.link' + (s[0] === 'good' ? '.live' : ''));
     const todo = [
+      state.desktop && !state.found.tailscale && !state.address && ['Get Tailscale', 'It’s free, and lets your phone reach this computer when you’re out. Without it, Quick Reply works on your home Wi-Fi only.', 'phone'],
       !state.phone_seen && ['Pair your phone', 'Copy the pairing code into the Pebble app.', 'phone'],
       !on.length && ['Connect an account', state.demo ? 'You’re seeing made-up conversations until you do.' : 'Nothing to show on the watch until you do.', 'accounts'],
-      state.model && !modelReady() && ['Get the AI model working', 'Until then the watch offers dictation and your quick replies.', 'suggestions'],
+      model[0] === 'bad' && ['Get the AI model working', state.ai.problem ? state.ai.problem + '.' : 'Until then the watch offers dictation and your quick replies.', 'suggestions'],
+      model[1] === 'Off' && !state.stats.periods['90'].total.n && ['Choose an AI model, if you want one', 'It suggests three replies to each message. Dictation and quick replies work without it.', 'suggestions'],
     ].filter(Boolean);
     return [
       head('Overview', 'How your messages get to the watch and back.'),
       el('section.card', null, el('.path', null,
         stop('phone', 'Phone and watch', phone, 'phone'), link(phone),
-        stop('server', 'This server', ['good', 'Up ' + lasting(state.uptime)], 'settings'), link(services),
+        stop('server', state.desktop ? 'This computer' : 'This server', ['good', 'Up ' + lasting(state.uptime)], 'settings'), link(services),
         stop('accounts', 'Accounts', services, 'accounts'), link(model),
         stop('suggestions', 'AI model', model, 'suggestions'))),
       todo.length ? card('overview', 'Next', null, null, el('ul.list', null, todo.map(([t, d, to]) => el('li', null,
@@ -301,27 +328,42 @@ const pages = {
 
   phone() {
     const box = el('div'), error = problem();
+    const found = [state.found.tailscale && ['tailscale', 'Tailscale, anywhere'], state.found.home && ['home', 'Home Wi-Fi only']].filter(Boolean);
+    const saved = state.address && ![state.found.tailscale, state.found.home].includes(state.address);
+    const ways = (saved ? [['saved', state.address.startsWith('https:') ? 'Your web address' : state.address]] : []).concat(found);
+    let by = '';
     const pass = field('This page’s password', { type: 'password', autocomplete: 'current-password' });
-    const renew = el('div', { hidden: true }, pass.node, el('.row', null, action('Make a new code', 'danger', async () => {
-      reveal((await call('new_key', { password: pass.input.value })).code);
+    const renewed = async () => {
+      await call('new_key', { password: pass.input.value });
+      reveal(await call('pairing_code', { by }));
       pass.input.value = '';
       renew.hidden = true;
       toast('Done. Phones paired with the old code are locked out.');
-    }, error)));
-    function reveal(code) {
-      box.replaceChildren(el('span.code', null, code), el('.row', null, action('Copy', 'main', () => copy(code)), action('Hide', '', () => box.replaceChildren(show()))),
-        el('p.dim.small', null, 'Whoever has this can read and answer your messages. Treat it like a password.'));
+    };
+    const renew = el('div', { hidden: true }, pass.node, el('.row', null, action('Make a new code', 'danger', renewed, error)));
+    function reveal(made) {
+      box.replaceChildren(...[made.qr && qr(made.qr), made.qr && el('p.small', null, 'Point the iPhone’s camera at this and tap the link. It opens a page with a button that copies the code.' + (by === 'tailscale' || !made.code.startsWith('https:') ? ' Tailscale has to be on.' : '')),
+        !made.qr && el('p.small', null, 'Copy this to your iPhone. If it’s signed in to the same Apple Account as a Mac, copy here and paste there. A QR code isn’t offered for Wi-Fi, where others on the network could tamper with it.'),
+        el('details', { open: !made.qr }, el('summary', null, 'The code itself'), el('span.code', null, made.code)),
+        el('.row', null, action('Copy', 'main', () => copy(made.code)), action('Hide', '', () => box.replaceChildren(show()))),
+        el('p.dim.small', null, 'Whoever has this can read and answer your messages. Treat it like a password.')].filter(Boolean));
     }
-    const show = () => el('.row', null, action('Show the pairing code', 'main', async () => reveal((await call('pairing_code')).code), error));
-    box.append(show());
+    const show = () => el('.row', null, action('Show the pairing code', 'main', async () => reveal(await call('pairing_code', { by })), error));
+    const reach = ways.length > 1 && choose('How the phone gets here', ways, ways[0][0], (v) => { by = v; box.replaceChildren(show()); });
+    if (!reach) { by = ways.length ? ways[0][0] : ''; box.append(show()); }
     return [
-      head('Phone', 'Links the Pebble app on your iPhone to this server.'),
+      head('Phone', 'Links the Pebble app on your iPhone to this ' + (state.desktop ? 'computer.' : 'server.')),
+      state.desktop && !state.found.tailscale && !saved && card('server', 'Reach it from anywhere', 'Free, and your phone needs it to reach this computer away from home', pill('Recommended', 'warn'),
+        el('ol.steps', null, el('li', null, 'Install ', out('https://tailscale.com/download', 'Tailscale'), ' on this computer and sign in.'), el('li', null, 'Install Tailscale on your iPhone, with the same account, and leave it on.'), el('li', null, 'Come back here. A Tailscale choice appears below.')),
+        el('p.dim.small', null, 'Can’t use Tailscale? ', out(GUIDE + 'cloudflare.md', 'Cloudflare works too'), '.')),
       el('.two', null,
         card('phone', 'Pair', null, paired() ? pill('Seen ' + ago(state.phone_seen).toLowerCase(), 'good') : pill('Not seen yet', 'warn'),
-          el('ol.steps', null, el('li', null, 'Open this page on your iPhone, with Tailscale connected.'), el('li', null, 'Copy the pairing code.'), el('li', null, 'Paste it into Quick Reply’s settings in the Pebble app.')),
-          box, error),
+          el('ol.steps', null, el('li', null, 'Show the pairing code and get it onto your iPhone.'), el('li', null, 'In the Pebble app, open Quick Reply’s settings.'), el('li', null, 'Paste the code and tap Pair.')),
+          reach && reach.node, box, error),
         card('settings', 'Lost a phone?', 'Make a new code to lock it out. You’ll need to pair again.', null,
-          el('.row', null, action('Make a new code…', '', () => { renew.hidden = false; pass.input.focus(); })), renew)),
+          el('.row', null, action('Make a new code…', '', async () => {
+            if (!state.desktop) { renew.hidden = false; pass.input.focus(); } else if (await sure('Make a new pairing code? Every paired phone is locked out until you pair it again.', 'Make a new code')) await renewed();
+          }, error)), renew)),
       trial(),
       opening(),
     ];
@@ -334,13 +376,13 @@ const pages = {
       const s = field(secret, { type: 'password', autocomplete: 'new-password', placeholder: a.saved ? 'Saved. Leave empty to keep it' : '' });
       return card(ic, title, about, accountStatus(a), a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null, w.node, s.node, error,
         el('.row', null, action(a.saved ? 'Test and save' : 'Test and connect', 'main', async () => changed(await call('save_account', { name, where: w.input.value, secret: s.input.value }), 'Saved.'), error),
-          a.saved && action('Disconnect', 'danger', async () => { if (confirm('Disconnect ' + title + '? Its saved password is deleted.')) changed(await call('remove_account', { name }), 'Disconnected.'); }, error)), help);
+          a.saved && action('Disconnect', 'danger', async () => { if (await sure('Disconnect ' + title + '? Its saved password is deleted.', 'Disconnect')) changed(await call('remove_account', { name }), 'Disconnected.'); }, error)), help);
     };
     return [
       head('Accounts', 'Where messages come from. Nothing is saved until it has connected.'),
       el('.two', null,
-        account('imessage', 'iMessage', 'Through BlueBubbles, on a Mac that stays on', 'accounts', ['BlueBubbles address', 'http://100.x.y.z:1234', 'text'], 'BlueBubbles password',
-          [el('p.dim.small', null, 'Use the Mac’s Tailscale address, so the password never crosses a network unprotected.'),
+        account('imessage', 'iMessage', 'Through BlueBubbles, on a Mac that stays on', 'accounts', ['BlueBubbles address', state.desktop ? 'http://127.0.0.1:1234' : 'http://100.x.y.z:1234', 'text'], 'BlueBubbles password',
+          [el('p.dim.small', null, state.desktop ? ['If BlueBubbles is on this Mac, use http://127.0.0.1:1234. For another Mac, use its Tailscale address. ', out(GUIDE + 'imessage.md', 'How to set up BlueBubbles')] : 'Use the Mac’s Tailscale address, so the password never crosses a network unprotected.'),
             state.accounts.imessage.on && el('label.check', null, el('input', { type: 'checkbox', checked: state.accounts.imessage.filtered,
               onchange: async (e) => { try { changed(await call('show_filtered', { on: e.target.checked }), 'Saved.'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message); } } }),
               el('span', null, 'Show chats that Messages filters', el('div.dim.small', null, 'Such as verification codes, deliveries and unknown senders. They stay in Messages either way.')))]),
@@ -354,10 +396,7 @@ const pages = {
   },
 
   suggestions() {
-    const e1 = problem(), e2 = problem(), e3 = problem(), e4 = problem(), e5 = problem(), result = el('div');
-    const model = field('Model', { value: state.model, placeholder: 'qwen3:1.7b', autocapitalize: 'off' });
-    const servers = field('Ollama servers', { value: state.servers.map((s) => s.url).join('\n'), rows: 2, autocapitalize: 'off' }, 'one per line, tried in order');
-    servers.input.style.minHeight = '64px';
+    const e1 = problem(), e3 = problem(), e4 = problem(), e5 = problem(), result = el('div');
     const cal = field('Private iCal address', { type: 'password', placeholder: 'https://…/basic.ics' });
     const place = field('Town', { value: state.place, placeholder: 'Melbourne' }, 'or latitude, longitude');
     const about = el('p.dim.small');
@@ -373,26 +412,20 @@ const pages = {
       try { r = await call('try_message', { text: say.input.value }); } catch (e) { result.replaceChildren(); throw e; }
       const used = r.why.facts && r.why.facts.length ? 'Used: ' + r.why.facts.join(' ') : r.why.plans ? 'Checked your calendar or the weather.' : 'Didn’t need your calendar or the weather.';
       result.replaceChildren(el('.replies', null, r.replies.map((t) => el('div', null, t))),
-        el('p.dim.small', null, r.why.kind === 'secret' ? 'It’s about a password or code, so nothing is suggested.' : 'Read as ' + (KINDS[r.why.kind] || 'a message') + '. ' + used + ' Took ' + (r.ms / 1000).toFixed(1) + ' s.'));
+        el('p.dim.small', null, r.why.kind === 'secret' ? 'It’s about a password or code, so nothing is suggested.' : 'Read as ' + (KINDS[r.why.kind] || 'a message') + '. ' + used + ' Took ' + secs(r.ms) + (r.why.tokens ? ' and ' + nf(r.why.tokens) + ' tokens.' : '.')));
     }, e1);
     say.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
-    const pull = state.pull;
     return [
       head('Suggestions', 'The three replies offered for each message.'),
-      card('suggestions', 'Try it', 'Only the model and your settings are used. Nothing is sent to anyone.', null, say.node, e1, el('.row', null, go), result),
+      aiCard(),
+      card('suggestions', 'Try it', cloudAi() ? 'Goes to ' + cloudAi().company + ', as a real message would. No one else gets it.' : 'Only the model and your settings are used. Nothing is sent to anyone.', null, say.node, e1, el('.row', null, go), result),
       el('.two', null,
-        card('server', 'AI model', 'Runs in Ollama on your own computers', !state.model ? pill('Off') : modelReady() ? pill('Ready', 'good') : pill('Not ready', 'bad'),
-          el('ul.list', null, state.servers.map((s) => el('li', null, el('span.dot' + (s.up ? '' : '.bad')), el('.grow', null, s.url, el('p.dim.small', null, !s.up ? 'Not answering' : s.models.includes(state.model) ? 'Has the model' : 'Doesn’t have ' + state.model)),
-            s.up && !s.models.includes(state.model) && state.model && !(pull && !pull.error) ? el('span.end', null, action('Download', '', async () => changed(await call('download_model', { url: s.url }), 'Downloading.'), e2)) : null))),
-          pull ? (pull.error ? el('p.error', null, 'Download failed: ' + pull.error) : el('div', null, el('p.dim.small', null, 'Downloading ' + pull.model + ': ' + pull.percent + '%'), bar(pull.percent))) : null,
-          servers.node, model.node, e2, el('.row', null, action('Save', 'main', async () => changed(await call('save_model', { servers: servers.input.value, model: model.input.value }), 'Saved.'), e2))),
-        el('div', null,
-          card('calendar', 'Calendars', 'Used only when a message is about a day or time', pill(state.calendars.length ? state.calendars.length + ' added' : 'None', state.calendars.length ? 'good' : ''),
+        card('calendar', 'Calendars', 'Used only when a message is about a day or time', pill(state.calendars.length ? state.calendars.length + ' added' : 'None', state.calendars.length ? 'good' : ''),
             el('ul.list', null, state.calendars.map((name, index) => el('li', null, el('.grow', null, name), el('span.end', null, action('Remove', 'danger', async () => changed(await call('remove_calendar', { index }), 'Removed.'), e3))))),
             cal.node, el('p.dim.small', null, 'Google: Settings, your calendar, Integrate calendar, Secret address in iCal format. Outlook: Settings, Shared calendars, Publish a calendar. iPhone: in Calendar, tap Calendars, the ⓘ beside an iCloud calendar, Public Calendar, Share Link. Replies only ever say busy or free.'), e3,
             el('.row', null, action('Add calendar', 'main', async () => changed(await call('add_calendar', { url: cal.input.value }), 'Added.'), e3))),
           card('weather', 'Weather', 'From Open-Meteo, which gets your position to about 10 km', state.weather === 'auto' && !state.phone_place ? pill('Waiting') : state.weather === 'off' ? pill('Off') : pill('On', 'good'),
-            where.node, place.node, about, e4, el('.row', null, action('Save', 'main', async () => changed(await call('save_weather', { mode: where.value(), place: place.input.value }), 'Saved.'), e4))))),
+            where.node, place.node, about, e4, el('.row', null, action('Save', 'main', async () => changed(await call('save_weather', { mode: where.value(), place: place.input.value }), 'Saved.'), e4)))),
       state.demo && !state.calendars.length && state.weather === 'off' && el('p.dim.small', null, 'The demo uses a made-up calendar and forecast until you add your own.'),
       card('accounts', 'Quick replies', 'Always offered on the watch, below the suggestions', null, canned.node, e5,
         el('.row', null, action('Save', 'main', async () => changed(await call('save_canned', { canned: canned.input.value.split('\n') }), 'Saved.'), e5))),
@@ -401,6 +434,56 @@ const pages = {
 
   activity() {
     return [head('Activity', 'Since the server last started. It never says who wrote, or what.'), el('section.card', null, eventList(state.events))];
+  },
+
+  usage() {
+    const { periods, daily } = state.stats, ai = state.ai, cloud = cloudAi();
+    const box = el('div'), models = el('div'), plan = el('div'), e1 = problem(), e2 = problem();
+    const per = (m) => (m.n ? (m.in + m.out) / (m.n + m.failed) : 0);
+    const range = (least, most, say) => (least === null ? '' : least === most ? '' : say(least) + ' to ' + say(most));
+    const tile = (title, value, about) => el('.card', null, el('span.dim.small', null, title), el('b', null, value), el('span.dim.small', null, about || '\u00a0'));
+    const pick = choose('Over', [['1', 'Today'], ['7', '7 days'], ['30', '30 days'], ['90', '90 days']], usagePeriod, (days) => {
+      usagePeriod = days;
+      const { total: t, models: list } = periods[days];
+      box.replaceChildren(el('.stats', null,
+        tile('Messages answered', nf(t.n), t.failed ? nf(t.failed) + ' without a reply' : ''),
+        tile('Average time', t.n ? secs(t.ms / t.n) : '–', range(t.ms_min, t.ms_max, secs)),
+        tile('Tokens per message', t.n ? nf(per(t)) : '–', range(t.tokens_min, t.tokens_max, nf)),
+        tile('Tokens in all', nf(t.in + t.out), t.in + t.out ? nf(t.in) + ' read, ' + nf(t.out) + ' written' : '')));
+      models.replaceChildren(list.length ? el('.scroll', null, el('table', null, el('thead', null, el('tr', null, ['Model', 'Answered', 'Failed', 'Fastest', 'Average', 'Slowest', 'Tokens', 'Most in one'].map((h) => el('th', { scope: 'col' }, h)))),
+        el('tbody', null, list.map((m) => el('tr', null, el('th', { scope: 'row' }, m.model, el('div.dim.small', null, aiName(m.provider))),
+          [nf(m.n), nf(m.failed), m.n ? secs(m.ms_min) : '–', m.n ? secs(m.ms / m.n) : '–', m.n ? secs(m.ms_max) : '–', nf(m.in + m.out), m.tokens_max === null ? '–' : nf(m.tokens_max)].map((v) => el('td', null, v)))))))
+        : el('p.dim', null, 'Nothing yet. This fills in as messages are answered.'));
+    });
+    const limit = field('Most tokens a month', { value: ai.limit ? nf(ai.limit) : '', inputMode: 'numeric', placeholder: 'No limit' });
+    const admin = field('Admin key', { type: 'password', autocomplete: 'off', placeholder: cloud && cloud.admin ? 'Saved. Leave empty to keep it' : '' });
+    const savePlan = (on) => action(on ? 'Show it' : 'Stop showing it', on ? 'main' : '', async () => changed(await call('save_plan', { on, key: admin.input.value }), 'Saved.'), e2);
+    if (cloud && ai.usage && cloud.plan) {
+      plan.append(el('p.dim', null, 'Asking ' + cloud.title + '…'));
+      call('plan').then((r) => plan.replaceChildren(...planUsage(r.plan, cloud)), (e) => plan.replaceChildren(el('p.error', null, e.message)));
+    }
+    const WHERE = {
+      claude: ['Needs an Admin API key, which organizations can make in the ', out('https://platform.claude.com/settings/admin-keys', 'Claude Console'), '. Accounts for one person don’t have them.'],
+      openai: ['Needs an Admin key, from ', out('https://platform.openai.com/settings/organization/admin-keys', 'OpenAI’s settings'), '. Give it read access to usage only.'],
+      openrouter: ['Uses the key you already saved.'],
+      cloudflare: ['Uses the token you already saved, if it also has the permission ', el('b', null, 'Account Analytics: Read'), '.'],
+      gemini: ['Google doesn’t tell apps this. See it in ', out('https://aistudio.google.com/usage', 'AI Studio'), '.'],
+      custom: ['There’s no standard way to ask a server this. Look on its own website.'],
+    };
+    return [
+      head('AI usage', 'How quick the model is, and what it uses. Only numbers are kept, for 90 days: never a message, a reply or a name.'),
+      pick.node, box,
+      card('usage', 'Tokens each day', 'The last 30 days', null, bars(daily)),
+      card('suggestions', 'By model', null, null, models),
+      cloud ? el('.two', null,
+        card('server', 'Your ' + cloud.title + ' plan', 'How much is used, and how much of that is Quick Reply', null, plan,
+          !(ai.usage && cloud.plan) && el('p.small', null, WHERE[ai.kind]), cloud.plan === 'admin' && !ai.usage && admin.node, e2, cloud.plan && el('.row', null, savePlan(!ai.usage))),
+        card('settings', 'Monthly limit', 'Quick Reply stops asking ' + cloud.title + ' once it gets here', null,
+          ai.limit ? [meter(100 * (ai.month.in + ai.month.out) / ai.limit), el('p.small', null, nf(ai.month.in + ai.month.out) + ' of ' + nf(ai.limit) + ' tokens this month (' + (100 * (ai.month.in + ai.month.out) / ai.limit).toFixed(1) + '%)')] : el('p.small', null, nf(ai.month.in + ai.month.out) + ' tokens so far this month.'),
+          limit.node, el('p.dim.small', null, 'Months are counted in UTC. Dictation and quick replies carry on.'), e1,
+          el('.row', null, action('Save', 'main', async () => changed(await call('save_limit', { tokens: limit.input.value }), 'Saved.'), e1)))) : null,
+      el('.row', null, action('Clear these figures', 'danger', async () => { if (await sure('Clear all the figures on this page? They can’t be brought back.', 'Clear')) changed(await call('clear_stats'), 'Cleared.'); })),
+    ];
   },
 
   settings() {
@@ -412,18 +495,116 @@ const pages = {
     return [
       head('Settings', 'Changes take effect straight away.'),
       el('.two', null,
-        card('server', 'Server', 'Version ' + state.version, pill('Running', 'good'), address.node, zone.node, e1,
+        card('server', state.desktop ? 'This computer' : 'Server', 'Version ' + state.version, pill('Running', 'good'), address.node, !state.desktop && zone.node, e1,
           el('.row', null, action('Save', 'main', async () => changed(await call('save_basics', { address: address.input.value, timezone: zone.input.value }), 'Saved.'), e1)),
-          el('p.dim.small', null, 'Changing the address changes the pairing code, so pair again afterwards.')),
-        card('settings', 'This page’s password', 'Signs out everywhere when it changes', null, old.node, next.node, e2,
+          el('p.dim.small', null, state.desktop ? ['Leave this empty unless you use ', out(GUIDE + 'cloudflare.md', 'Cloudflare'), '. The computer’s own addresses are found by themselves. After changing it, pair again.'] : 'Changing the address changes the pairing code, so pair again afterwards.')),
+        !state.desktop && card('settings', 'This page’s password', 'Signs out everywhere when it changes', null, old.node, next.node, e2,
           el('.row', null, action('Change password', 'main', async () => { await call('change_password', { old: old.input.value, new: next.input.value }); toast('Changed. Sign in again.'); gate(true); }, e2)))),
-      card('activity', 'Moving, backing up, updating', null, null,
+      state.desktop ? card('activity', 'Backing up and updating', null, null,
+        el('p', null, 'Everything you’ve set is in one folder. To see it, choose ', el('b', null, 'Show the Data Folder'), ' from Quick Reply’s icon. It holds your keys and passwords, so keep any copy private. Messages are never stored.'),
+        el('p', null, 'To update, install the ', out('https://github.com/BananaAficionado/pebble-quick-reply/releases/latest', 'latest version'), ' over this one. Your settings are kept.'))
+      : card('activity', 'Moving, backing up, updating', null, null,
         el('p', null, 'All settings are in the ', el('code', null, 'data'), ' folder beside the server. Copy the whole folder to move it to another computer, then run ', el('code', null, './quick-reply setup NEW_ADDRESS'), '. In TrueNAS or another app manager, move the app’s data storage instead. Messages are never stored.'),
         el('p', null, 'To update, replace the program’s files and run ', el('code', null, './quick-reply update'), ', or use your app manager’s update button.')),
     ];
   },
 };
 
+let usagePeriod = '7';
+// What each provider needs, and where to get it.
+const AI_HELP = {
+  claude: ['Make a key in the ', ['https://platform.claude.com/settings/keys', 'Claude Console'], '. It’s paid for by use: a Claude Pro or Max plan doesn’t cover it.'],
+  openai: ['Make a key in ', ['https://platform.openai.com/api-keys', 'OpenAI’s settings'], '. It’s paid for by use: a ChatGPT plan doesn’t cover it.'],
+  gemini: ['Make a key in ', ['https://aistudio.google.com/apikey', 'Google AI Studio'], '. If you use the free tier, Google may use what’s sent to improve its products. With billing on, it doesn’t.'],
+  openrouter: ['Make a key in ', ['https://openrouter.ai/settings/keys', 'OpenRouter’s settings'], '. Quick Reply asks it to use only companies that don’t keep or train on what’s sent.'],
+  cloudflare: ['Everyone gets 10,000 neurons free each day, enough for hundreds of messages with this model. Make a token in the ', ['https://dash.cloudflare.com/?to=/:account/api-tokens', 'Cloudflare dashboard'], ' with the permission Workers AI: Read. Add Account Analytics: Read to see your usage here.'],
+  custom: ['Any server that speaks OpenAI’s chat API: Groq, Mistral, LM Studio, llama.cpp and others. On your own network it can do without a key.'],
+};
+function aiCard() {
+  const panel = el('div'), error = problem(), ai = state.ai, pull = state.pull;
+  const options = [['off', 'Off'], ['ollama', state.desktop ? 'This computer' : 'Your own'], ...Object.entries(ai.providers).map(([k, p]) => [k, k === 'custom' ? 'Other' : p.title])];
+  const off = () => [el('p', null, 'No suggestions. Dictation and your quick replies still work.'), error,
+    ai.kind !== 'off' && el('.row', null, action('Turn suggestions off', 'main', async () => changed(await call('ai_off'), 'Off.'), error))];
+  const local = () => {
+    const model = field('Model', { value: state.model || 'qwen3:1.7b', autocapitalize: 'off' });
+    const urls = state.servers.map((s) => s.url).join('\n') || (state.desktop ? 'http://127.0.0.1:11434' : '');
+    const servers = field('Ollama servers', { value: urls, rows: 2, autocapitalize: 'off' }, 'one per line, tried in order');
+    servers.input.style.minHeight = '64px';
+    return [el('p', null, 'The model runs in ', out('https://ollama.com/download', 'Ollama'), ', which is free, and nothing leaves your own computers. The one suggested here needs about 3 GB of memory.'),
+      state.desktop && !state.servers.some((s) => s.up) && el('ol.steps.top', null, el('li', null, 'Install ', out('https://ollama.com/download', 'Ollama'), ' and open it once.'), el('li', null, 'Press Save below.'), el('li', null, 'Press Download, which appears once Ollama answers. It’s about 1.4 GB.')),
+      ai.kind === 'ollama' && el('ul.list', null, state.servers.map((s) => el('li', null, el('span.dot' + (s.up ? '' : '.bad')), el('.grow', null, s.url, el('p.dim.small', null, !s.up ? 'Not answering' : s.models.includes(state.model) ? 'Has the model' : 'Doesn’t have ' + state.model)),
+        s.up && !s.models.includes(state.model) && state.model && !(pull && !pull.error) ? el('span.end', null, action('Download', 'main', async () => changed(await call('download_model', { url: s.url }), 'Downloading.'), error)) : null))),
+      pull ? (pull.error ? el('p.error', null, 'Download failed: ' + pull.error) : el('div', null, el('p.dim.small', null, 'Downloading ' + pull.model + ': ' + pull.percent + '%'), bar(pull.percent))) : null,
+      servers.node, model.node, error, el('.row', null, action(ai.kind === 'ollama' ? 'Save' : 'Save and use', 'main', async () => changed(await call('save_model', { servers: servers.input.value, model: model.input.value }), 'Saved.'), error))];
+  };
+  const remote = (name) => {
+    const p = ai.providers[name], list = el('datalist', { id: 'models' }), using = ai.kind === name;
+    const url = name === 'custom' && field('Address', { value: p.url, placeholder: 'https://api.groq.com/openai/v1', autocapitalize: 'off' });
+    const account = name === 'cloudflare' && field('Account ID', { value: p.account, autocapitalize: 'off' }, 'the 32 characters after dash.cloudflare.com/');
+    const key = field(name === 'cloudflare' ? 'API token' : 'API key', { type: 'password', autocomplete: 'off', placeholder: p.saved ? 'Saved. Leave empty to keep it' : '' }, name === 'custom' ? 'if it needs one' : '');
+    const model = field('Model', { value: p.model, autocapitalize: 'off', list: 'models' });
+    const facts = el('input', { type: 'checkbox', checked: ai.facts }), agree = el('input', { type: 'checkbox', checked: using });
+    const typed = () => ({ name, key: key.input.value, url: url ? url.input.value : '', account: account ? account.input.value : '', model: model.input.value });
+    return [using && ai.problem ? el('p.error', null, 'The latest message got no suggestions: ' + ai.problem + '.') : null,
+      el('p', null, AI_HELP[name].map((x) => (Array.isArray(x) ? out(...x) : x))),
+      url && url.node, account && account.node, key.node, model.node, list,
+      el('.row', null, action('List its models', '', async () => {
+        const found = (await call('ai_models', typed())).models;
+        list.replaceChildren(...found.map((m) => el('option', { value: m })));
+        toast(found.length + ' found. Clear the Model box to see them.');
+        model.input.focus();
+      }, error)),
+      el('.warning', null, el('b', null, 'Your messages leave your own computers.'), el('p.small', null, 'Each time one opens on the watch, it and the few before it go to ' + p.company + '. Names of the people are left out, but not what they wrote. Messages about passwords and codes are never sent.'),
+        el('label.check', null, agree, el('span', null, 'I understand')), el('label.check', null, facts, el('span', null, 'Also send what my calendar and the weather say', el('div.dim.small', null, 'Only when a message is about them, and only busy or free, or the time of an event it names.')))),
+      error,
+      el('.row', null, action(using ? 'Test and save' : 'Test and use', 'main', async () => changed(await call('save_ai', { ...typed(), agree: agree.checked, facts: facts.checked }), 'Saved.'), error),
+        p.saved && action('Remove', 'danger', async () => { if (await sure('Remove ' + p.title + ' and its saved key?', 'Remove')) changed(await call('forget_ai', { name }), 'Removed.'); }, error))];
+  };
+  const pick = choose('Suggest replies with', options, ai.kind, (kind) => {
+    error.textContent = '';
+    panel.replaceChildren(...(kind === 'off' ? off() : kind === 'ollama' ? local() : remote(kind)).filter(Boolean));
+  });
+  const [look, text] = aiStatus();
+  return card('suggestions', 'AI model', 'Optional. Reads each message and offers three replies', pill(text, look), pick.node, panel);
+}
+function meter(percent) {
+  const b = bar(Math.min(100, percent));
+  if (percent >= 90) b.classList.add('high');
+  return b;
+}
+// How much of a plan is used, and Quick Reply's part of it.
+function planUsage(p, cloud) {
+  if (!p) return [];
+  const say = (n) => (p.unit === '$' ? money(n) : nf(n) + ' ' + p.unit), out = [];
+  if (p.limit) out.push(meter(100 * p.used / p.limit), el('p', null, el('b', null, (100 * p.used / p.limit).toFixed(1) + '%'), ' used: ' + (p.unit === '$' ? money(p.used) + ' of ' + money(p.limit) : nf(p.used) + ' of ' + nf(p.limit) + ' ' + p.unit) + ' ' + p.limit_period + '.'));
+  out.push(el('ul.list', null, [
+    ['All of ' + cloud.title + ', ' + p.period, say(p.month) + (p.cost === undefined ? '' : ' · ' + money(p.cost))],
+    ['Quick Reply, ' + p.period, say(p.ours)],
+    ['Quick Reply’s share', p.share === null ? '–' : p.share < 0.1 && p.share > 0 ? 'Under 0.1%' : p.share.toFixed(1) + '%'],
+  ].map(([k, v]) => el('li', null, el('.grow', null, k), el('b.end', null, v)))));
+  if (p.more.length) out.push(el('p.dim.small', null, p.more.join(' ')));
+  return out;
+}
+// One bar a day. Hovering, tapping or tabbing to one says what it is, and the table has them all.
+function bars(days) {
+  const ns = 'http://www.w3.org/2000/svg', W = 720, H = 150, top = Math.max(...days.map((d) => d.tokens)), step = W / days.length, w = Math.min(24, step - 2);
+  if (!top) return el('p.dim', null, 'Nothing in the last 30 days.');
+  const make = (tag, props) => { const n = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(props)) n.setAttribute(k, v); return n; };
+  const nice = (d) => new Date(d.day + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const told = (d) => nice(d) + ': ' + nf(d.tokens) + ' tokens, ' + nf(d.n) + (d.n === 1 ? ' message' : ' messages');
+  const svg = make('svg', { viewBox: '0 0 ' + W + ' ' + (H + 4), class: 'bars', role: 'group', 'aria-label': 'Tokens each day' }), tip = el('p.small.tip', { role: 'status' }, 'The most in a day was ' + nf(top) + ' tokens.');
+  svg.append(make('line', { x1: 0, x2: W, y1: H + 0.5, y2: H + 0.5, class: 'base' }));
+  days.forEach((d, i) => {
+    const h = d.tokens ? Math.max(3, (H - 8) * d.tokens / top) : 0, x = i * step + (step - w) / 2, r = Math.min(4, h), g = make('g', { tabindex: 0, role: 'img', 'aria-label': told(d) });
+    g.append(make('rect', { x: i * step, y: 0, width: step, height: H, class: 'hit' }));
+    if (h) g.append(make('path', { d: 'M' + x + ' ' + H + 'v' + -(h - r) + 'a' + r + ' ' + r + ' 0 0 1 ' + r + ' ' + -r + 'h' + (w - 2 * r) + 'a' + r + ' ' + r + ' 0 0 1 ' + r + ' ' + r + 'v' + (h - r) + 'z', class: 'mark' }));
+    for (const e of ['pointerenter', 'focus', 'click']) g.addEventListener(e, () => { tip.textContent = told(d); });
+    svg.append(g);
+  });
+  return el('div', null, tip, svg, el('.ends.dim.small', null, el('span', null, nice(days[0])), el('span', null, 'Today')),
+    el('details', null, el('summary.small', null, 'Show as a table'), el('.scroll', null, el('table', null, el('thead', null, el('tr', null, ['Day', 'Messages', 'Tokens'].map((h) => el('th', { scope: 'col' }, h)))),
+      el('tbody', null, days.filter((d) => d.n || d.tokens).reverse().map((d) => el('tr', null, el('th', { scope: 'row' }, nice(d)), el('td', null, nf(d.n)), el('td', null, nf(d.tokens)))))))));
+}
 function head(title, about) { return el('.head', null, el('h1', null, title), el('p', null, about)); }
 function bar(percent) { const fill = el('div'); fill.style.width = percent + '%'; return el('.bar', null, fill); }
 function eventList(events) {
@@ -447,7 +628,7 @@ function draw() {
   const nav = VIEWS.map(([id, name]) => { const a = el('a', { href: '#' + id }, icon(id), name); if (id === view) a.setAttribute('aria-current', 'page'); return a; });
   app.replaceChildren(el('.shell', null,
     el('aside.side', null, el('.brand', null, el('img', { src: '/icon.svg', alt: '' }), 'Quick Reply'), el('nav', { 'aria-label': 'Main' }, nav),
-      el('button.out', { type: 'button', onclick: async () => { await call('logout').catch(() => {}); gate(true); } }, icon('out'), 'Sign out'), el('span.version.dim.small', null, 'Version ' + state.version)),
+      !state.desktop && el('button.out', { type: 'button', onclick: async () => { await call('logout').catch(() => {}); gate(true); } }, icon('out'), 'Sign out'), el('span.version' + (state.desktop ? '.low' : '') + '.dim.small', null, 'Version ' + state.version)),
     el('main', null, pages[view]().filter(Boolean))));
 }
 
@@ -459,11 +640,12 @@ async function refresh() {
   const live = view === 'overview' || view === 'activity' || (state && state.pull && !state.pull.error);
   // Accounts has forms, so it's only redrawn when an account has changed and nothing is being filled in.
   const watched = view === 'accounts' && state && Object.values(state.accounts).some((a) => a.on && !a.ok);
-  if ((live || watched) && !document.hidden) {
+  const usage = view === 'usage' && state;
+  if ((live || watched || usage) && !document.hidden) {
     try {
-      const before = state && JSON.stringify(state.accounts);
+      const part = () => JSON.stringify(usage ? state.stats.periods : state.accounts), before = state && part();
       state = await call('state');
-      if (state && (live || (view === 'accounts' && JSON.stringify(state.accounts) !== before && !filling()))) draw();
+      if (state && (live || ((view === 'accounts' || view === 'usage') && part() !== before && !filling()))) draw();
     } catch (e) { if (!state) return; toast(e.message); }
   }
   if (state) timer = setTimeout(refresh, 5000);
@@ -478,8 +660,10 @@ async function route() {
 }
 
 function gate(setUp) {
+  const desktop = state && state.desktop;
   state = null;
   clearTimeout(timer);
+  if (desktop) return closed('Quick Reply stopped or restarted. Open it again from its icon.');
   const link = /^#setup=([0-9a-f]+)$/.exec(location.hash), error = problem();
   const code = field('Setup code', { value: link ? link[1] : '' }, 'from ./quick-reply admin');
   const pass = field(setUp ? 'Password' : 'Choose a password', { type: 'password', autocomplete: setUp ? 'current-password' : 'new-password' }, setUp ? '' : 'at least 10 characters');
@@ -497,6 +681,7 @@ function gate(setUp) {
   app.replaceChildren(el('.gate', null, form));
   pass.input.focus();
 }
+const closed = (text) => app.replaceChildren(el('.gate', null, el('.card', null, el('img', { src: '/icon.svg', alt: '' }), el('p', null, text))));
 async function enter() {
   state = await call('state');
   await route();
@@ -505,7 +690,11 @@ async function enter() {
 
 addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state) refresh(); });
-fetch('/api/session').then((r) => r.json()).then((s) => {
+// The desktop app opens its window with #app=SECRET, or #app=SECRET&PAGE.
+const appLink = /^#app=([\w-]+)(?:&(\w+))?$/.exec(location.hash);
+if (appLink) history.replaceState(null, '', '/' + (appLink[2] ? '#' + appLink[2] : ''));
+(appLink ? call('app', { token: appLink[1] }) : Promise.resolve()).then(() => fetch('/api/session')).then((r) => r.json()).then((s) => {
   if (s.error) throw new Error(s.error);
+  if (s.desktop && !s.inside) return closed('Open this from the Quick Reply icon.');
   return s.inside ? enter() : gate(s.set_up);
 }).catch((e) => app.replaceChildren(el('.gate', null, el('p', null, e.message || 'The server isn’t answering.'))));

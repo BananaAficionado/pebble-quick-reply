@@ -5,7 +5,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import admin
+from . import admin, pair
 from .host import Host
 from .model import Offline, Uncertain
 from .secure import Rejected
@@ -76,15 +76,18 @@ def handler(host):
         def log_message(self, *args):
             pass  # Nothing about who wrote what is kept.
 
-        def _answer(self, status, data=b""):
+        def _answer(self, status, data=b"", headers=()):
             self.send_response(status)
-            self.send_header("Content-Type", "text/plain")
+            for name, value in headers or (("Content-Type", "text/plain"),):
+                self.send_header(name, value)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(data)
 
         def do_GET(self):
+            if self.path == "/pair":  # The same for everyone. The code is in the part of the address that isn't sent.
+                return self._answer(200, pair.PAGE, pair.HEADERS)
             self._answer(200, b"ok") if self.path == "/health" else self._answer(404)
 
         def do_POST(self):
@@ -127,12 +130,22 @@ def handler(host):
     return Handler
 
 
+def ours():
+    return " It must belong to user %d." % os.getuid() if hasattr(os, "getuid") else ""
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows this would let two programs share a port, and either could get the messages.
+    allow_reuse_address = os.name != "nt"
+
+
 def begin(settings):
     """What `./quick-reply setup` does, for where there is no such command, such as TrueNAS or Portainer."""
     try:
         env, new = settings.all(), {}
     except PermissionError:
-        sys.exit("Can't start: the settings file belongs to another user. It must belong to user %d." % os.getuid())
+        sys.exit("Can't start: the settings file belongs to another user.%s" % ours())
     if not env.get("QR_KEY"):
         new["QR_KEY"] = secrets.token_hex(32)
         if not env.get("QR_DEMO"):
@@ -145,10 +158,13 @@ def begin(settings):
         if new:
             settings.save(new)
     except OSError as e:
-        sys.exit("Can't start: the data folder can't be written to (%s). It must belong to user %d." % (e.strerror, os.getuid()))
+        sys.exit("Can't start: the data folder can't be written to (%s).%s" % (e.strerror, ours()))
 
 
 def main():
+    if sys.argv[1:2] == ["--desktop"]:
+        from . import desktop
+        return desktop.main(sys.argv[2])
     settings = Settings(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("QR_SETTINGS"),
                         {**os.environ, "QR_TIMEZONE": os.environ.get("QR_TIMEZONE") or os.environ.get("TZ") or "UTC"})
     begin(settings)
@@ -158,15 +174,16 @@ def main():
     except ValueError as e:
         sys.exit("Can't start: %s" % e)
     # kill -USR1 brings the next made-up message.
-    signal.signal(signal.SIGUSR1, lambda *_: threading.Thread(target=host.service.arrive).start())
+    if hasattr(signal, "SIGUSR1"):
+        signal.signal(signal.SIGUSR1, lambda *_: threading.Thread(target=host.service.arrive).start())
     phone = (env.get("QR_HOST") or "0.0.0.0", int(env.get("QR_PORT") or 8787))
     page = (env.get("QR_ADMIN_HOST") or "127.0.0.1", int(env.get("QR_ADMIN_PORT") or 8788))
-    threading.Thread(target=ThreadingHTTPServer(page, admin.handler(host)).serve_forever, daemon=True).start()
+    threading.Thread(target=Server(page, admin.handler(host)).serve_forever, daemon=True).start()
     print("Quick Reply: phone on %s:%d, management page on %s:%d" % (phone + page), flush=True)
     if not env.get("QR_ADMIN_PASSWORD"):
         # Of no use once a password has been chosen.
         print("Open the management page and choose a password. Setup code: %s" % admin.setup_code(env["QR_KEY"]), flush=True)
-    ThreadingHTTPServer(phone, handler(host)).serve_forever()
+    Server(phone, handler(host)).serve_forever()
 
 
 if __name__ == "__main__":

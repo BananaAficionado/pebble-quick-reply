@@ -1,4 +1,4 @@
-# A tag such as v0.5.0 makes a release: the server's image, and the watch app ready to install.
+# A tag such as v0.6.0 makes a release: the watch app, the desktop apps and the server's image.
 name: Release
 on:
   push: {tags: ["v*"]}
@@ -20,11 +20,25 @@ jobs:
       - run: mv build/*.pbw quick-reply.pbw
       - uses: actions/upload-artifact@v5
         with: {name: quick-reply, path: quick-reply.pbw}
-      - if: startsWith(github.ref, 'refs/tags/')
-        env: {GH_TOKEN: "${{ github.token }}"}
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [watch, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: {path: out, merge-multiple: true}
+      - env: {GH_TOKEN: "${{ github.token }}"}
         run: |
-          test "$GITHUB_REF_NAME" = "v$(jq -r .version package.json)"
-          gh release create "$GITHUB_REF_NAME" quick-reply.pbw server/simple.yaml --generate-notes
+          version=$(jq -r .version package.json)
+          test "$GITHUB_REF_NAME" = "v$version"
+          test "$version" = "$(jq -r .version desktop/tauri.conf.json)"
+          cp server/simple.yaml out/
+          (cd out && sha256sum * > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" out/* --generate-notes --notes-file .github/release.md
   image:
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest

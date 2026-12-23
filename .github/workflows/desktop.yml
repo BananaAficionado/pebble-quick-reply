@@ -1,0 +1,73 @@
+# The Mac, Windows and Linux apps: built on each, then started to see that they work.
+name: Desktop apps
+on:
+  push:
+    branches: ["**"]
+    paths: ["desktop/**", "server/quickreply/**", "server/requirements.txt", ".github/workflows/desktop.yml"]
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15, name: Mac-Apple-Silicon, bundles: "app,dmg"}
+          - {os: macos-15-intel, name: Mac-Intel, bundles: "app,dmg"}
+          - {os: windows-2025, name: Windows, bundles: nsis}
+          # The oldest one there is, as what's built here only runs on the same age or newer.
+          - {os: ubuntu-22.04, name: Linux, bundles: "deb,rpm,appimage"}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - uses: actions/setup-node@v5
+        with: {node-version: "22"}
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb file
+      - run: pip install -q -r server/requirements.txt pyinstaller==6.22.3
+      - name: Test the server on this system
+        run: python -m unittest test_server
+        working-directory: server
+      - run: python desktop/freeze.py
+      - name: Try the server without Python
+        run: python desktop/try_it.py server desktop/server/quick-reply-server
+      - name: Build the app
+        run: npx -y @tauri-apps/cli@2.11.5 build --bundles ${{ matrix.bundles }} -- --locked
+        working-directory: desktop
+      - name: Collect
+        run: |
+          mkdir out
+          cd desktop/target/release/bundle
+          case $RUNNER_OS in
+            macOS) mv dmg/*.dmg "$GITHUB_WORKSPACE/out/Quick-Reply-${{ matrix.name }}.dmg" ;;
+            Windows) mv nsis/*.exe "$GITHUB_WORKSPACE/out/Quick-Reply-Windows.exe" ;;
+            Linux) for kind in deb rpm AppImage; do mv "${kind,,}"/*."$kind" "$GITHUB_WORKSPACE/out/Quick-Reply-Linux.$kind"; done ;;
+          esac
+          ls -la "$GITHUB_WORKSPACE/out"
+      - name: Install it and try it, as a person would
+        run: |
+          case $RUNNER_OS in
+            macOS)
+              hdiutil attach -quiet -mountpoint /tmp/dmg out/*.dmg
+              cp -R "/tmp/dmg/Quick Reply.app" /Applications/
+              hdiutil detach -quiet /tmp/dmg
+              codesign --verify --deep --strict "/Applications/Quick Reply.app"
+              python desktop/try_it.py app "/Applications/Quick Reply.app/Contents/MacOS/quick-reply" ;;
+            Windows)
+              powershell -Command "Start-Process -Wait out/Quick-Reply-Windows.exe -ArgumentList /S"
+              python desktop/try_it.py app "$LOCALAPPDATA/Quick Reply/quick-reply.exe" ;;
+            Linux)
+              sudo apt-get install -qy ./out/Quick-Reply-Linux.deb
+              xvfb-run -a dbus-run-session python desktop/try_it.py app /usr/bin/quick-reply
+              chmod +x out/Quick-Reply-Linux.AppImage
+              APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a dbus-run-session python desktop/try_it.py app out/Quick-Reply-Linux.AppImage ;;
+          esac
+      - uses: actions/upload-artifact@v5
+        with: {name: "desktop-${{ matrix.name }}", path: out/, if-no-files-found: error}

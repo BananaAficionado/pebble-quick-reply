@@ -22,8 +22,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from . import __version__, context
-from .host import DEFAULT_CANNED, connectors, listed, suggester
+from . import __version__, cloud, context
+from .host import DEFAULT_CANNED, addresses, connectors, listed, suggester
 from .matrix import CONNECTING, Bridge, Refused
 from .model import Message, Offline, Uncertain
 
@@ -64,8 +64,9 @@ def setup_code(key):
 class Doors:
     """Who may come in."""
 
-    def __init__(self, settings):
+    def __init__(self, settings, desktop=None):
         self._settings = settings
+        self._desktop = desktop
         self._sessions = {}
         self._lock = threading.Lock()
         self._failed, self._locked_until = 0, 0
@@ -86,6 +87,10 @@ class Doors:
             if self._failed >= TRIES:
                 self._failed, self._locked_until = 0, time.monotonic() + LOCKED_SECONDS
             return False
+
+    def is_app(self, token):
+        """Whether this is the desktop app, which made the secret up when it started us."""
+        return bool(self._desktop) and hmac.compare_digest(str(token).encode(), self._desktop.encode())
 
     def knows(self, password):
         def right():
@@ -123,7 +128,8 @@ class Doors:
     def inside(self, token):
         with self._lock:
             now = time.monotonic()
-            for old in [t for t, at in self._sessions.items() if now - at > SESSION_SECONDS]:
+            # The desktop app's own window stays open for as long as it runs.
+            for old in [t for t, at in self._sessions.items() if now - at > SESSION_SECONDS and not self._desktop]:
                 del self._sessions[old]
             if token not in self._sessions:
                 return False
@@ -186,10 +192,11 @@ class Page:
                               "ok": name in running and name not in offline, "error": errors.get(name, ""),
                               "connecting": errors.get(name) == CONNECTING}
         return {
-            "version": __version__, "uptime": int(time.time() - host.started),
+            "version": __version__, "desktop": bool(host.desktop), "found": addresses(), "uptime": int(time.time() - host.started),
             "address": env.get("QR_ADDRESS", ""), "timezone": env.get("QR_TIMEZONE", ""),
             "demo": env.get("QR_DEMO") == "1", "accounts": accounts, "conversations": sum(t.service != "test" for t in threads),
             "phone_seen": host.phone_seen and int(host.phone_seen), "replies": host.replies,
+            "ai": self._ai(env), "stats": host.stats.summary(),
             "model": env.get("OLLAMA_MODEL", ""), "servers": models, "pull": host.pull,
             "calendars": [urlsplit(u).hostname or "calendar" for u in listed(env.get("QR_CALENDARS"))],
             "weather": context.weather_mode(env), "place": env.get("QR_PLACE_NAME") or env.get("QR_PLACE", ""),
@@ -200,14 +207,31 @@ class Page:
 
     # Phone
 
-    def pairing_code(self, **_):
-        env = self._env()
-        if not env.get("QR_ADDRESS"):
-            raise Wrong("The server's address isn't set. Add it in Settings.")
-        address = env["QR_ADDRESS"]
+    def pairing_code(self, by="", **_):
+        """The code, for one of the ways to reach this computer: "saved", "tailscale" or "home"."""
+        env, found = self._env(), addresses()
+        saved = env.get("QR_ADDRESS", "")
+        ways = {"saved": saved, "tailscale": found["tailscale"], "home": found["home"]}
+        address = ways.get(by) if by else saved or found["tailscale"] or found["home"]
+        if not address:
+            raise Wrong("The server's address isn't set. Add it in Settings." if not self._host.desktop
+                        else "This computer isn't on a network. Connect it, then try again.")
         if not address.startswith("https://"):
             address += ":%s" % (env.get("QR_PUBLIC_PORT") or 8787)
-        return {"code": "%s#%s" % (address, env["QR_KEY"])}
+        out = {"code": "%s#%s" % (address, env["QR_KEY"]), "qr": None}
+        # Anyone on the same Wi-Fi could change a page on its way to the phone, so only where that's sealed.
+        if address.startswith("https://") or self._sealed(address):
+            import segno
+            link = "%s/pair#%s" % (address if address.startswith("https://") else "http://" + address, env["QR_KEY"])
+            out["qr"] = ["".join(map(str, row)) for row in segno.make(link, error="l", micro=False).matrix]
+        return out
+
+    @staticmethod
+    def _sealed(address):
+        try:
+            return ipaddress.ip_address(address.partition(":")[0]) in ipaddress.ip_network("100.64.0.0/10")
+        except ValueError:
+            return False
 
     def new_key(self, password="", **_):
         self._confirm(password)
@@ -341,7 +365,122 @@ class Page:
         urls = listed(servers.replace("\n", ","))
         if any(not re.fullmatch(r"https?://[^\s/@?#]+/?", u) for u in urls):
             raise Wrong("Each address should look like http://100.x.y.z:11434")
-        return self._apply({"OLLAMA_URLS": ",".join(urls), "OLLAMA_MODEL": model.strip()}, "Changed the AI model")
+        return self._apply({"QR_AI": "ollama", "OLLAMA_URLS": ",".join(urls), "OLLAMA_MODEL": model.strip()}, "Changed the AI model")
+
+    def _ai(self, env):
+        """Which model is in use and what's saved for each kind. Never a key."""
+        kind = cloud.chosen(env)
+        out = {"kind": kind, "problem": self._host.model_problem, "facts": env.get("QR_AI_FACTS") == "1", "usage": env.get("QR_AI_USAGE") == "1",
+               "limit": int(env.get("QR_AI_LIMIT") or 0), "free_neurons": cloud.FREE_NEURONS, "providers": {}}
+        for name, about in cloud.PROVIDERS.items():
+            out["providers"][name] = {
+                "title": about["title"], "company": about["company"], "plan": about["usage"], "model": cloud.setting(env, name, "MODEL") or about["model"],
+                "saved": bool(cloud.setting(env, name, "KEY")), "admin": bool(cloud.setting(env, name, "ADMIN_KEY")), "ready": bool(cloud.account(env, name)),
+                "account": cloud.setting(env, name, "ACCOUNT") if name == "cloudflare" else "", "url": cloud.setting(env, name, "URL") if name == "custom" else ""}
+        out["month"] = self._host.stats.month(kind) if kind in cloud.PROVIDERS else None
+        return out
+
+    def ai_off(self, **_):
+        return self._apply({"QR_AI": "off"}, "Turned suggestions off")
+
+    def _cloud(self, name, key, account, url, model=""):
+        """The settings somebody typed for a provider, checked, over those already saved."""
+        if name not in cloud.PROVIDERS:
+            raise Wrong("There's no such provider.")
+        env, key, account, changes = self._env(), key.strip(), account.strip().lower(), {}
+        moved = False
+        if name == "cloudflare":
+            if not re.fullmatch(r"[0-9a-f]{32}", account):
+                raise Wrong("The account ID is 32 letters and numbers. It's in the address bar of Cloudflare's dashboard.")
+            changes["QR_CLOUDFLARE_ACCOUNT"] = account
+        if name == "custom":
+            try:
+                changes["QR_CUSTOM_URL"] = cloud.check_url(url)
+            except ValueError as e:
+                raise Wrong("%s." % e) from None
+            moved = changes["QR_CUSTOM_URL"] != env.get("QR_CUSTOM_URL")
+        if re.search(r"[^\x21-\x7e]", key):
+            raise Wrong("That key has something extra in it. Copy it again.")
+        if key or moved:  # A saved key only ever goes where it was meant for.
+            changes["QR_%s_KEY" % name.upper()] = key
+        elif not cloud.setting(env, name, "KEY") and name != "custom":
+            raise Wrong("Enter the API key.")
+        changes["QR_%s_MODEL" % name.upper()] = re.sub(r"\s", "", model) or cloud.PROVIDERS[name]["model"]
+        return changes, dict(env, **changes)
+
+    def ai_models(self, name="", key="", account="", url="", **_):
+        _, env = self._cloud(name, key, account, url)
+        try:
+            return {"models": cloud.models(cloud.account(env, name))}
+        except cloud.Refusal as e:
+            raise Wrong("%s." % e) from None
+
+    def save_ai(self, name="", key="", account="", url="", model="", facts=False, agree=False, **_):
+        """Tries a provider with a made-up message, and uses it from then on if that works."""
+        changes, env = self._cloud(name, key, account, url, model)
+        if not changes["QR_%s_MODEL" % name.upper()]:
+            raise Wrong("Enter the model's name.")
+        away = name != "custom" or not cloud.private(urlsplit(changes["QR_CUSTOM_URL"]).hostname)
+        if away and not agree:
+            raise Wrong("Tick the box first.")
+        why = {}
+        try_it = cloud.Cloud(cloud.account(env, name), stats=self._host.stats)
+        if not try_it("Sam", [Message("try", "Are you free for lunch tomorrow?", int(time.time()))], why):
+            raise Wrong("Not saved: %s." % (why.get("problem") or "it gave no replies"))
+        changes.update(QR_AI=name, QR_AI_FACTS="1" if facts else "0")
+        state = self._apply(changes, "Changed the AI model to %s" % cloud.PROVIDERS[name]["title"])
+        return dict(state, message="Working. It took %.1f seconds." % (self._host.stats.last / 1000))
+
+    def forget_ai(self, name="", **_):
+        if name not in cloud.PROVIDERS:
+            raise Wrong("There's no such provider.")
+        blank = {"QR_%s_%s" % (name.upper(), what): "" for what in ("KEY", "ADMIN_KEY", "MODEL", "ACCOUNT", "URL")}
+        if cloud.chosen(self._env()) == name:
+            blank["QR_AI"] = "off"
+        return self._apply(blank, "Removed %s" % cloud.PROVIDERS[name]["title"])
+
+    # Usage
+
+    def save_limit(self, tokens=0, **_):
+        tokens = re.sub(r"[,.\s]", "", str(tokens)) or "0"
+        if not tokens.isdigit() or len(tokens) > 12:
+            raise Wrong("Enter a whole number of tokens, or leave it empty for no limit.")
+        return self._apply({"QR_AI_LIMIT": int(tokens)}, "Changed the monthly limit")
+
+    def save_plan(self, on=False, key="", **_):
+        """Whether to ask the provider how much of the plan is used. Some want a second key for that."""
+        name, key = cloud.chosen(self._env()), key.strip()
+        if name not in cloud.PROVIDERS:
+            raise Wrong("Choose a cloud model first.")
+        changes = {"QR_AI_USAGE": "1" if on else "0"}
+        if on:
+            if cloud.PROVIDERS[name]["usage"] == "admin" and key:
+                changes["QR_%s_ADMIN_KEY" % name.upper()] = key
+            self._plan(dict(self._env(), **changes), name)
+        elif cloud.PROVIDERS[name]["usage"] == "admin":
+            changes["QR_%s_ADMIN_KEY" % name.upper()] = ""
+        self._settings.save(changes)
+        return self.state()
+
+    def _plan(self, env, name):
+        try:
+            return cloud.plan_usage(env, name, self._host.stats)
+        except cloud.Refusal as e:
+            raise Wrong("%s." % e) from None
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise Wrong("%s gave an answer this version doesn't understand." % cloud.PROVIDERS[name]["title"]) from None
+
+    def plan(self, **_):
+        env = self._env()
+        name = cloud.chosen(env)
+        if name not in cloud.PROVIDERS or env.get("QR_AI_USAGE") != "1":
+            return {"plan": None}
+        return {"plan": self._plan(env, name)}
+
+    def clear_stats(self, **_):
+        self._host.stats.clear()
+        self._host.note("Cleared the AI usage figures")
+        return self.state()
 
     def download_model(self, url="", **_):
         env = self._env()
@@ -405,13 +544,13 @@ class Page:
     def try_message(self, text="", **_):
         if not text.strip():
             raise Wrong("Type a message to try.")
-        ask = suggester(self._env())
+        ask = suggester(self._env(), stats=self._host.stats)
         if not ask:
             raise Wrong("Set up a model first.")
         why, began = {}, time.monotonic()
         replies = ask("Sam", [Message("try", text.strip()[:400], int(time.time()))], why)
-        if not replies and not why:
-            raise Wrong("No model server answered.")
+        if not replies and (why.get("problem") or not why.get("kind")):
+            raise Wrong("%s." % (why.get("problem") or "No model server answered"))
         return {"replies": replies, "why": why, "ms": int((time.monotonic() - began) * 1000)}
 
     def save_canned(self, canned=(), **_):
@@ -438,7 +577,7 @@ class Page:
         return self._apply({"QR_ADDRESS": address, "QR_TIMEZONE": timezone}, "Changed the settings")
 
     def _confirm(self, password):
-        if not self._doors.knows(password):
+        if not self._host.desktop and not self._doors.knows(password):
             raise Wrong("That isn't the current password.", 403)
 
     def change_password(self, old="", new="", **_):
@@ -454,7 +593,7 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' 
 
 
 def handler(host):
-    doors = Doors(host.settings)
+    doors = Doors(host.settings, host.desktop)
     page = Page(host, doors)
 
     class Handler(BaseHTTPRequestHandler):
@@ -500,7 +639,7 @@ def handler(host):
             if not self._known_name():
                 return
             if self.path == "/api/session":
-                return self._json(200, {"set_up": doors.is_set_up(), "inside": doors.inside(self._token())})
+                return self._json(200, {"set_up": doors.is_set_up(), "desktop": bool(host.desktop), "inside": doors.inside(self._token())})
             if self.path in FILES:
                 name, kind = FILES[self.path]
                 return self._send(200, (STATIC / name).read_bytes(), kind)
@@ -531,12 +670,16 @@ def handler(host):
                 if name == "setup":
                     doors.set_up(str(fields.get("code", "")), str(fields.get("password", "")))
                     return self._json(200, {}, doors.enter())
+                if name == "app":  # The desktop app's window, coming in without a password.
+                    if not doors.is_app(fields.get("token", "")):
+                        raise Wrong("Open this from the Quick Reply app.", 403)
+                    return self._json(200, {}, doors.enter())
                 if name == "login":
                     if not doors.knows(str(fields.get("password", ""))):
                         host.note("Someone gave the wrong password for this page", bad=True)
                         raise Wrong("That isn't the password.", 403)
                     return self._json(200, {}, doors.enter())
-                if not doors.inside(self._token()):
+                if not doors.inside(self._token()) and not doors.is_app(self.headers.get("X-Quick-Reply-App", "")):
                     return self._json(401, {"error": "Sign in first"})
                 if name == "logout":
                     doors.leave(self._token())

@@ -1,0 +1,6 @@
+{
+  "identifier": "panel",
+  "description": "The app's own two pages. The management page is a website to it, and gets none of this.",
+  "windows": ["panel", "main"],
+  "permissions": ["core:default"]
+}

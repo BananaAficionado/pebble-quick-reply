@@ -29,7 +29,7 @@ svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
 .side a, .side .out { display: flex; align-items: center; gap: 11px; padding: 9px 11px; border-radius: 9px; color: var(--dim); text-decoration: none; font: inherit; font-weight: 550; background: none; border: 0; cursor: pointer; }
 .side a:hover, .side .out:hover { background: var(--page); color: var(--text); }
 .side a[aria-current] { background: var(--blue-soft); color: var(--blue); }
-.side .out { margin-top: auto; } .side .version { padding: 4px 11px 0; }
+.side .out { margin-top: auto; } .side .version { padding: 4px 11px 0; } .side .version.low { margin-top: auto; }
 main { padding: 32px 36px 60px; max-width: 1060px; width: 100%; min-width: 0; }
 .head { margin-bottom: 22px; } .head p { color: var(--dim); margin-top: 4px; }
 
@@ -105,3 +105,11 @@ details { margin-top: 16px; } summary { cursor: pointer; padding: 6px 0; } detai
 h3 { margin: 18px 0 12px; font-size: 16px; } details ul { margin: 6px 0; padding-left: 20px; } details li { margin-bottom: 8px; }
 .captcha { display: block; width: 100%; max-width: 320px; margin: 12px 0; border-radius: 10px; background: #fff; }
 .phone { display: block; width: 100%; max-width: 393px; margin: 12px 0; }
+a.ext { color: var(--blue); } ol.steps.top { margin-top: 14px; }
+.warning { margin-top: 16px; padding: 14px 16px; border-radius: 11px; background: var(--warn-soft); } .warning .dim { color: inherit; opacity: .8; } .warning p { margin-top: 4px; }
+.bar.high div { background: var(--bad); } b.end { font-variant-numeric: tabular-nums; }
+.bars { display: block; width: 100%; margin-top: 8px; overflow: visible; } .bars .base { stroke: var(--line); } .bars .mark { fill: var(--blue); } .bars .hit { fill: transparent; } .bars g { outline: none; }
+.bars g:hover .hit, .bars g:focus .hit { fill: var(--page); } .ends { display: flex; justify-content: space-between; margin-top: 4px; } .tip { min-height: 1.5em; }
+.scroll { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { padding: 9px 12px 9px 0; text-align: right; white-space: nowrap; border-top: 1px solid var(--line); } thead th { border: 0; color: var(--dim); font-weight: 500; font-size: 13px; } th:first-child { text-align: left; font-weight: 600; }
+dialog.ask { max-width: 380px; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); } dialog.ask::backdrop { background: #0007; }

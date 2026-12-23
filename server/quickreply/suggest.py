@@ -1,7 +1,8 @@
-"""Suggested replies from Ollama servers on your own machines."""
+"""Suggested replies from Ollama servers on your own machines. cloud.py asks somebody else's."""
 
 import json
 import re
+import time
 import urllib.request
 
 # The kind of message decides which three replies are worth offering. Each kind has its own short
@@ -241,6 +242,35 @@ def short_prompt(waiting, thread_name, facts=""):
     return "%s%s\n\nThree replies from Me:" % (chat, "\n\nMe knows: " + facts if facts else "")
 
 
+def waiting_for(messages, why):
+    """What there is to answer, or None if nothing should be suggested. `why` is told why not."""
+    if not messages or messages[-1].me:
+        return None
+    if any(SECRETS.search(m.text) for m in messages[-3:] if not m.me):
+        why["kind"] = "secret"
+        return None  # Most likely a scam or a login code: nothing to help along.
+    waiting = Waiting(messages)
+    if waiting.elsewhere:
+        why["kind"] = "elsewhere"
+        return None
+    return waiting
+
+
+class Tally:
+    """What answering one message took."""
+
+    def __init__(self):
+        self.calls = self.ms = self.tokens_in = self.tokens_out = self.cost = self.neurons = 0
+
+    def add(self, began, tokens_in=0, tokens_out=0, cost=0, neurons=0):
+        self.calls += 1
+        self.ms += int((time.monotonic() - began) * 1000)
+        self.tokens_in += int(tokens_in or 0)
+        self.tokens_out += int(tokens_out or 0)
+        self.cost += cost or 0
+        self.neurons += neurons or 0
+
+
 def instructions(about, slots, examples):
     return (WRITE % (about, "\n".join("%s: %s" % s for s in slots.items())),
             [t for message, answer in examples for t in ("New message: " + message, json.dumps(answer))])
@@ -249,25 +279,27 @@ def instructions(about, slots, examples):
 class Ollama:
     """Tries each server in turn, so a fast machine that is sometimes off can go first."""
 
-    def __init__(self, urls, model, timeout=45, context=None, facts_model=None):
+    costs = False  # Runs at home, so it may work ahead.
+
+    def __init__(self, urls, model, timeout=45, context=None, facts_model=None, stats=None):
         # Ollama runs models tagged "cloud" on its own servers, which would send messages there.
         for name in filter(None, (model, facts_model)):
             if "cloud" in name.rpartition(":")[2].lower():
                 raise ValueError("%s is a cloud model; choose one that runs locally" % name)
-        self._context = context
+        self._context, self._stats = context, stats
         self._urls, self._model, self._timeout = [u.rstrip("/") for u in urls], model, timeout
         self._tuned = model.rpartition("/")[2].startswith("quick-reply")
         # The tuned model reads calendars and forecasts worse than the model it was made from, given examples.
         self._facts_model = facts_model if self._tuned else model
 
-    def _ask(self, url, system, turns, schema, temperature, most):
+    def _ask(self, url, system, turns, schema, temperature, most, tally=None):
         body = json.dumps({
             "model": self._facts_model, "stream": False, "think": False, "format": schema,
             "options": {"temperature": temperature, "num_predict": most, "num_ctx": 2048},
             "messages": [{"role": "system", "content": system}] + [
                 {"role": "assistant" if i % 2 else "user", "content": t} for i, t in enumerate(turns)],
         })
-        return json.loads(self._post(url, body))
+        return json.loads(self._post(url, body, tally))
 
     def warm(self):
         """Has the models loaded, so the first message doesn't wait for that."""
@@ -289,34 +321,36 @@ class Ollama:
                     continue
                 break
 
-    def _post(self, url, body):
+    def _post(self, url, body, tally=None):
+        began = time.monotonic()
         request = urllib.request.Request(url + "/api/chat", data=body.encode(), headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(request, timeout=self._timeout) as response:
-            return json.load(response)["message"]["content"]
+            answer = json.load(response)
+        if tally:
+            tally.add(began, answer.get("prompt_eval_count"), answer.get("eval_count"))
+        return answer["message"]["content"]
 
-    def _ask_tuned(self, url, waiting, thread_name, facts):
+    def _ask_tuned(self, url, waiting, thread_name, facts, tally):
         """The three replies, one to a line."""
         body = json.dumps({
             "model": self._model, "stream": False, "options": {"temperature": 0.3, "num_predict": 100, "num_ctx": 2048},
             "messages": [{"role": "user", "content": short_prompt(waiting, thread_name, facts)}]})
-        return [line for line in self._post(url, body).splitlines() if line.strip()][:3]
+        return [line for line in self._post(url, body, tally).splitlines() if line.strip()][:3]
 
-    def __call__(self, thread_name, messages, why=None):
+    def __call__(self, thread_name, messages, why=None, count=True):
         """Up to three replies. `why` is filled with what they were based on."""
         why = {} if why is None else why
-        if not messages:
+        waiting = waiting_for(messages, why)
+        if not waiting:
             return []
-        if messages[-1].me:
-            return []
-        if any(SECRETS.search(m.text) for m in messages[-3:] if not m.me):
-            why["kind"] = "secret"
-            return []  # Most likely a scam or a login code: nothing to help along.
+        tally = Tally()
+        replies = self._replies(thread_name, waiting, why, tally)
+        if self._stats and count:
+            self._stats.add("ollama", self._model, bool(replies), tally.ms, tally.tokens_in, tally.tokens_out, tally.calls)
+        why.update(tokens=tally.tokens_in + tally.tokens_out)
+        return replies
 
-        waiting = Waiting(messages)
-        if waiting.elsewhere:
-            why["kind"] = "elsewhere"
-            return []
-
+    def _replies(self, thread_name, waiting, why, tally):
         for url in self._urls:
             try:
                 urllib.request.urlopen(url + "/api/version", timeout=1.5).close()
@@ -334,7 +368,7 @@ class Ollama:
                 if self._tuned:
                     kind = kind or "other"
                 kind = kind or self._ask(
-                    url, SORT, sorting + [new], object_of({"kind": {"enum": likely}}), 0, 20)["kind"]
+                    url, SORT, sorting + [new], object_of({"kind": {"enum": likely}}), 0, 20, tally)["kind"]
                 known = self._context.about(text, "yes_no" if kind == "several" else kind) if self._context else None
                 if known and kind == "several":
                     known.kind = ""  # What Me knows answers only part of it.
@@ -342,7 +376,7 @@ class Ollama:
                 why.update(kind=known and known.kind or kind, facts=list(known.facts) if known else [],
                            plans=bool(known and (known.first or known.fixed)))
                 if self._tuned and not (facts and self._facts_model):
-                    drafts = dict(enumerate(self._ask_tuned(url, waiting, thread_name, facts)))
+                    drafts = dict(enumerate(self._ask_tuned(url, waiting, thread_name, facts, tally)))
                     # To a yes or no question it answers in this order.
                     order = ["yes", "no", "unsure"]
                     if known:
@@ -355,7 +389,7 @@ class Ollama:
                 about, slots, examples = KINDS[known and known.kind or kind]
                 system, turns = instructions(about, slots, examples)
                 drafts = self._ask(url, system, turns + [shown + ("\nWhat Me knows: %s Fit the replies to this, briefly." % facts if facts else "")
-                                   + "\n(Reply in the language of the new message.)"], object_of({k: {"type": "string"} for k in slots}), 0.4, 160)
+                                   + "\n(Reply in the language of the new message.)"], object_of({k: {"type": "string"} for k in slots}), 0.4, 160, tally)
                 if known:
                     drafts.update(known.fixed)
                 replies = clean([drafts[k] for k in sorted(slots, key=lambda k: not known or k != known.first)],

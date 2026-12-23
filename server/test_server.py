@@ -2,6 +2,7 @@ import email.policy
 import hashlib
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 import threading
@@ -10,7 +11,7 @@ import unittest
 from collections import OrderedDict
 from unittest import mock
 from zoneinfo import ZoneInfo
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import urllib.error
 import urllib.request
 from email.message import EmailMessage
@@ -20,7 +21,7 @@ from nacl.bindings import crypto_secretbox, crypto_secretbox_open
 
 from quickreply.__main__ import handler, run, begin
 from quickreply.demo import Demo
-from quickreply import admin, chats
+from quickreply import admin, chats, cloud, desktop, pair
 from quickreply.matrix import Bridge, Chats, Matrix
 from quickreply.gmail import Gmail, body_text
 from quickreply.host import Host
@@ -29,6 +30,7 @@ from quickreply.imessage import IMessage
 from quickreply.model import Message, Offline, Thread, Uncertain
 from quickreply.secure import Channel, _derive
 from quickreply.service import Service
+from quickreply.stats import Stats
 from quickreply.context import Context, Event, Forecast, ICalendars, Known
 from quickreply.suggest import Ollama, Waiting, clean, kind_of
 
@@ -626,6 +628,321 @@ class ChatRooms(unittest.TestCase):
             self.assertEqual(before, {p: p.read_bytes() for p in files})
 
 
+def provider(answers, seen, headers=()):
+    """A model provider. `answers` maps a path to a body, or to a function of the request that gives (status, body)."""
+    class Fake(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _do(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            asked = {"path": self.path, "headers": dict(self.headers), "body": json.loads(body) if body else None}
+            seen.append(asked)
+            for prefix, answer in answers.items():
+                if self.path.startswith(prefix):
+                    status, out = answer(asked) if callable(answer) else (200, answer)
+                    data = json.dumps(out).encode()
+                    self.send_response(status)
+                    for k, v in headers:
+                        self.send_header(k, v)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+            self.send_error(404)
+        do_GET = do_POST = _do
+    return Fake
+
+
+def chat_answer(text="Yes, love to\nSorry, I can't\nLet me check", **usage):
+    return {"choices": [{"message": {"content": text}}], "usage": {"prompt_tokens": 200, "completion_tokens": 20, **usage}}
+
+
+class CloudModels(unittest.TestCase):
+    ASKED = [Message("1", "Hi Jo, it's about Friday", 1, who="Priya Shah"), Message("2", "Do you want dinner?", 2, who="Priya Shah")]
+
+    def place(self, answers, name="custom", headers=()):
+        self.seen = []
+        server, url = serve(provider(answers, self.seen, headers))
+        self.addCleanup(server.shutdown)
+        return {"name": name, "url": url, "key": "sk-secret", "model": "small"}
+
+    def test_claude(self):
+        stats = Stats()
+        place = self.place({"/messages": {"content": [{"type": "text", "text": "Yes, love to\nSorry, I can't\nLet me check"}],
+                                          "usage": {"input_tokens": 150, "output_tokens": 30}}}, "claude")
+        self.assertEqual(cloud.Cloud(place, stats=stats)("Priya Shah", self.ASKED), ["Yes, love to", "Sorry, I can't", "Let me check"])
+        asked = self.seen[0]
+        self.assertEqual(asked["headers"]["X-Api-Key"], "sk-secret")
+        self.assertEqual(asked["body"]["thinking"], {"type": "disabled"})
+        self.assertNotIn("temperature", asked["body"])
+        self.assertEqual({k: v for k, v in stats.month("claude").items() if k in ("n", "failed", "calls", "in", "out")},
+                         {"n": 1, "failed": 0, "calls": 1, "in": 150, "out": 30})
+
+    def test_names_stay_home(self):
+        place = self.place({"/chat": chat_answer()})
+        cloud.Cloud(place)("Priya Shah", self.ASKED)
+        sent = json.dumps(self.seen[0]["body"])
+        self.assertNotIn("Priya", sent)
+        self.assertIn("Friend: ", sent)
+        cloud.Cloud(place)("Hike", [Message("1", "Who's in?", 1, who="Ann"), Message("2", "Me!", 2, who="Bob")])
+        self.assertIn("Friend 2: Me!", self.seen[1]["body"]["messages"][1]["content"])
+
+    def test_the_calendar_stays_home_unless_allowed(self):
+        class Knows:
+            def about(self, text, kind):
+                return Known(["Me is busy 7pm to 9pm."], "", "no", {"no": "Sorry, I'm already busy then"})
+        place = self.place({"/chat": chat_answer()})
+        self.assertEqual(cloud.Cloud(place, Knows())("Sam", self.ASKED[1:]), ["Sorry, I'm already busy then", "Yes, love to", "Let me check"])
+        self.assertNotIn("busy", json.dumps(self.seen[0]["body"]))
+        cloud.Cloud(place, Knows(), share_facts=True)("Sam", self.ASKED[1:])
+        self.assertIn("Me is busy 7pm", json.dumps(self.seen[1]["body"]))
+
+    def test_nothing_is_sent_for_codes(self):
+        place = self.place({"/chat": chat_answer()})
+        self.assertEqual(cloud.Cloud(place)("Bank", [Message("1", "What's your PIN?", 0)]), [])
+        self.assertEqual(self.seen, [])
+
+    def test_what_a_model_refuses_is_not_tried_again(self):
+        def fussy(asked):
+            return (200, chat_answer()) if asked["body"].get("reasoning_effort") == "low" else (400, {"error": "unsupported"})
+        ask = cloud.Cloud(self.place({"/chat": fussy}, "openai"))
+        self.assertEqual(len(ask("Sam", self.ASKED)), 3)
+        self.assertEqual(len(ask("Sam", self.ASKED)), 3)
+        self.assertEqual([s["body"].get("reasoning_effort") for s in self.seen], ["none", "minimal", "low", "low"])
+        self.assertIs(self.seen[0]["body"]["store"], False)
+        self.assertIn("max_completion_tokens", self.seen[0]["body"])
+
+    def test_problems_are_said_plainly_and_counted(self):
+        stats, notes = Stats(), []
+        ask = cloud.Cloud(self.place({"/chat": lambda _: (401, {"error": {"message": "bad key sk-secret"}})}), stats=stats,
+                          note=lambda text, bad: notes.append(text))
+        self.assertEqual(ask("Sam", self.ASKED), [])
+        self.assertEqual(ask.problem, "Another server refused the key (401)")
+        self.assertEqual(notes, ["No suggestions: Another server refused the key (401)"])
+        self.assertEqual((stats.month("custom")["n"], stats.month("custom")["failed"]), (0, 1))
+
+    def test_a_redirect_does_not_get_the_key(self):
+        class Away(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(302)
+                self.send_header("Location", there + "/chat/completions")
+                self.end_headers()
+        seen = []
+        other, there = serve(provider({"/chat": chat_answer()}, seen))
+        server, url = serve(Away)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(other.shutdown)
+        self.assertEqual(cloud.Cloud({"name": "custom", "url": url, "key": "k", "model": "m"})("Sam", self.ASKED), [])
+        self.assertEqual(seen, [])
+
+    def test_the_monthly_limit(self):
+        ask = cloud.Cloud(self.place({"/chat": chat_answer()}), stats=Stats(), limit=400)
+        self.assertEqual([len(ask("Sam", self.ASKED)) for _ in range(3)], [3, 3, 0])
+        self.assertEqual(len(self.seen), 2)
+        self.assertIn("limit", ask.problem)
+
+    def test_untidy_answers(self):
+        place = self.place({"/chat": chat_answer("<think>They want dinner.</think>\n1. Yes, love to\n- \"Sorry, I can't\"\n\n3) Let me check")})
+        self.assertEqual(cloud.Cloud(place)("Sam", self.ASKED), ["Yes, love to", "Sorry, I can't", "Let me check"])
+
+    def test_addresses(self):
+        self.assertEqual(cloud.check_url(" https://api.groq.com/openai/v1/chat/completions "), "https://api.groq.com/openai/v1")
+        self.assertEqual(cloud.check_url("http://100.72.0.1:1234/v1/"), "http://100.72.0.1:1234/v1")
+        for bad in ("http://example.com/v1", "ftp://example.com", "https://user:pass@example.com", "example.com", "https://a.b/v1?key=1"):
+            with self.assertRaises(ValueError, msg=bad):
+                cloud.check_url(bad)
+
+    def test_only_one_that_is_chosen_is_used(self):
+        self.assertEqual(cloud.chosen({}), "off")
+        self.assertEqual(cloud.chosen({"OLLAMA_URLS": "http://o", "OLLAMA_MODEL": "m"}), "ollama")  # As before there was a choice.
+        self.assertEqual(cloud.chosen({"OLLAMA_URLS": "http://o", "OLLAMA_MODEL": "m", "QR_AI": "off"}), "off")
+        self.assertEqual(cloud.chosen({"QR_CLAUDE_KEY": "k"}), "off")
+
+    def test_a_paid_model_waits_to_be_asked(self):
+        asked = []
+
+        class Paid:
+            costs = True
+
+            def __call__(self, name, messages, why=None, count=True):
+                asked.append(name)
+                return ["Yes"]
+        service = Service([Demo()], Paid(), poll_seconds=0.05)
+        service.rehearse()
+        threading.Thread(target=service.poll_forever, daemon=True).start()
+        time.sleep(0.4)
+        self.assertEqual(asked, [])
+        self.assertEqual(service.suggestions(service.threads()[0][0]), ["Yes"])
+        service.stop()
+
+    def usage(self, name, answers, env, **ours):
+        place, stats = self.place(answers), Stats()
+        stats.add(name, "small", True, 900, **ours)
+        real = cloud.ask
+        with mock.patch.object(cloud, "ask", lambda title, url, *a, **k: real(title, place["url"] + "/" + url.partition("://")[2], *a, **k)):
+            return cloud.plan_usage(env, name, stats)
+
+    def test_claude_plan(self):
+        got = self.usage("claude", {
+            "/api.anthropic.com/v1/organizations/analytics/usage": {"data": [{"usage": {"total_tokens": 10000}}], "has_more": False},
+            "/api.anthropic.com/v1/organizations/analytics/cost": {"data": [{"cost": {"amount": "250.500000"}}], "has_more": False},
+        }, {"QR_CLAUDE_ADMIN_KEY": "admin"}, tokens_in=400, tokens_out=100)
+        self.assertEqual((got["month"], got["ours"], got["share"], round(got["cost"], 3)), (10000, 500, 5.0, 2.505))
+        self.assertEqual(self.seen[0]["headers"]["X-Api-Key"], "admin")
+        with self.assertRaises(cloud.Refusal):
+            cloud.plan_usage({}, "claude", Stats())
+
+    def test_openai_plan_over_several_pages(self):
+        def usage(asked):
+            if "page=two" in asked["path"]:
+                return 200, {"data": [{"results": [{"input_tokens": 100, "output_tokens": 100}]}], "has_more": False}
+            return 200, {"data": [{"results": [{"input_tokens": 700, "output_tokens": 100}]}, {"results": []}], "has_more": True, "next_page": "two"}
+        got = self.usage("openai", {
+            "/api.openai.com/v1/organization/usage": usage,
+            "/api.openai.com/v1/organization/costs": {"data": [{"results": [{"amount": {"value": 0.5, "currency": "usd"}}]}], "has_more": False},
+        }, {"QR_OPENAI_ADMIN_KEY": "admin"}, tokens_in=200, tokens_out=50)
+        self.assertEqual((got["month"], got["share"], got["cost"]), (1000, 25.0, 0.5))
+
+    def test_openrouter_plan(self):
+        got = self.usage("openrouter", {"/openrouter.ai/api/v1/key": {"data": {
+            "usage_monthly": 2, "limit": 10, "limit_remaining": 7.5, "limit_reset": "monthly", "free_model_daily_requests": {"limit": 50, "used": 12}}}},
+            {"QR_OPENROUTER_KEY": "k"}, cost=0.5)
+        self.assertEqual((got["month"], got["share"], got["used"], got["limit"]), (2, 25.0, 2.5, 10))
+        self.assertEqual(got["more"], ["12 of 50 free requests used today."])
+
+    def test_cloudflare_plan(self):
+        env = {"QR_CLOUDFLARE_KEY": "k", "QR_CLOUDFLARE_ACCOUNT": "a" * 32}
+        path = "/api.cloudflare.com/client/v4/graphql"
+        group = lambda n: [{"sum": {"totalNeurons": n}}]
+        got = self.usage("cloudflare", {path: {"data": {"viewer": {"accounts": [{"today": group(2500), "month": group(8000)}]}}, "errors": None}},
+                         env, neurons=80)
+        self.assertEqual((got["used"], got["limit"], got["month"], got["share"]), (2500, 10000, 8000, 1.0))
+        with self.assertRaisesRegex(cloud.Refusal, "Account Analytics"):
+            self.usage("cloudflare", {path: {"data": None, "errors": [{"message": "not authorized"}]}}, env)
+
+    def test_cloudflare_says_what_each_answer_cost(self):
+        stats = Stats()
+        cloud.Cloud(self.place({"/chat": chat_answer()}, "cloudflare", [("cf-ai-neurons", "15.5")]), stats=stats)("Sam", self.ASKED)
+        self.assertEqual(stats.month("cloudflare")["neurons"], 15.5)
+
+
+class Numbers(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.path = os.path.join(self.folder.name, "stats.json")
+
+    def test_totals_and_days(self):
+        day = [date(2026, 12, 1)]
+        stats = Stats(self.path, lambda: day[0])
+        stats.add("ollama", "small", True, 1000, 100, 20)
+        day[0] = date(2026, 12, 23)
+        stats.add("ollama", "small", True, 3000, 300, 30, calls=2)
+        stats.add("ollama", "small", False)
+        stats.add("claude", "haiku", True, 500, 200, 10)
+        got = stats.summary()["periods"]
+        self.assertEqual({k: got["7"]["total"][k] for k in ("n", "failed", "ms", "ms_min", "ms_max", "tokens_min", "tokens_max")},
+                         {"n": 2, "failed": 1, "ms": 3500, "ms_min": 500, "ms_max": 3000, "tokens_min": 210, "tokens_max": 330})
+        self.assertEqual([m["model"] for m in got["30"]["models"]], ["small", "haiku"])
+        self.assertEqual(got["30"]["total"]["n"], 3)
+        self.assertEqual(stats.summary()["daily"][-1], {"day": "2026-12-23", "n": 2, "tokens": 540})
+        self.assertEqual(Stats(self.path, lambda: day[0]).summary(), stats.summary())  # Kept over a restart.
+        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+        day[0] = date(2027, 6, 1)
+        stats.add("ollama", "small", True, 1, 1, 1)
+        self.assertNotIn("2026-12-23", Path(self.path).read_text())  # Old days go.
+
+    def test_only_numbers_are_kept(self):
+        seen = []
+        server, url = serve(fake({("GET", "/api/version"): {}, ("POST", "/api/chat"): {
+            "message": {"content": "Yes, count me in\nNot today, sorry\nLet me check"}, "prompt_eval_count": 40, "eval_count": 15}}, seen))
+        self.addCleanup(server.shutdown)
+        Ollama([url], "quick-reply:1.7b", stats=Stats(self.path))("Priya", [Message("1", "Do you want dinner?", 0)])
+        kept = json.loads(Path(self.path).read_text())["days"]
+        row = kept[max(kept)]["ollama|quick-reply:1.7b"]
+        self.assertEqual((row["n"], row["in"], row["out"]), (1, 40, 15))
+        self.assertTrue(all(isinstance(v, (int, float)) for v in row.values()))
+        self.assertNotRegex(Path(self.path).read_text(), "Priya|dinner|count me")
+
+    def test_a_broken_file_starts_afresh(self):
+        for text in ("", "[]", '{"days": {"2026-12-23": 4}}'):
+            Path(self.path).write_text(text)
+            self.assertEqual(Stats(self.path).summary()["periods"]["90"]["total"]["n"], 0)
+
+
+class DesktopApp(unittest.TestCase):
+    TOKEN = "t" * 40
+
+    def start(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        with mock.patch.object(desktop, "PHONE_PORT", 18787):
+            phone, page = desktop.start(folder.name, self.TOKEN)
+        for server in (phone, page):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+        return folder.name, phone, page
+
+    def call(self, page, name, fields=None, **headers):
+        request = urllib.request.Request("http://127.0.0.1:%d/api/%s" % (page.server_port, name), json.dumps(fields or {}).encode(),
+                                         {"X-Quick-Reply": "1", **{k.replace("_", "-"): v for k, v in headers.items()}})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as r:
+                return r.status, json.load(r), r.headers
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e), e.headers
+
+    def test_only_the_app_gets_in_without_a_password(self):
+        _, phone, page = self.start()
+        self.assertEqual(self.call(page, "state")[0], 401)
+        self.assertEqual(self.call(page, "app", {"token": "wrong"})[0], 403)
+        self.assertEqual(self.call(page, "state", X_Quick_Reply_App="wrong")[0], 401)
+        self.assertEqual(self.call(page, "state", X_Quick_Reply_App=self.TOKEN)[0], 200)
+        status, _, headers = self.call(page, "app", {"token": self.TOKEN})
+        self.assertEqual(status, 200)
+        status, state, _ = self.call(page, "state", Cookie=headers["Set-Cookie"].partition(";")[0])
+        self.assertEqual((state["desktop"], state["ai"]["kind"], state["demo"]), (True, "off", True))
+        code = self.call(page, "new_key", X_Quick_Reply_App=self.TOKEN)[1]["code"]  # No password to ask for.
+        self.assertRegex(code, r":%d#[0-9a-f]{64}$" % phone.server_port)
+
+    def test_a_second_copy_says_why_it_cannot_start(self):
+        folder, phone, _ = self.start()
+        with self.assertRaisesRegex(ValueError, "using port %d" % phone.server_port):
+            desktop.start(folder, self.TOKEN)
+
+    def test_a_server_has_no_way_in_for_apps(self):
+        doors = admin.Doors(Settings())
+        self.assertFalse(doors.is_app(""))
+        self.assertFalse(doors.is_app("None"))
+
+
+class Pairing(unittest.TestCase):
+    def test_the_page_a_qr_code_opens(self):
+        host = Host(Settings(env={"QR_KEY": KEY}))
+        server, url = serve(handler(host))
+        self.addCleanup(server.shutdown)
+        with urllib.request.urlopen(url + "/pair") as r:
+            text = r.read().decode()
+            self.assertIn("script-src 'sha256-", r.headers["Content-Security-Policy"])
+        self.assertIn("Copy the pairing code", text)
+        self.assertNotIn(KEY, text)
+        host.service.stop()
+
+    def test_the_watch_shows_a_code_for_the_guide(self):
+        import segno
+        code = Path(__file__).parents[1].joinpath("src/c/setup.c").read_text()
+        rows = [int(x, 16) for x in re.findall(r"0x([0-9a-f]{8})", code)]
+        link = re.search(r"// QR: (\S+)", code).group(1)
+        want = segno.make(link, error="m", micro=False).matrix
+        self.assertEqual(rows, [int("".join(map(str, row)), 2) for row in want])
+
+
 class ManagementPage(unittest.TestCase):
     PASSWORD = "correct horse battery"
 
@@ -721,11 +1038,50 @@ class ManagementPage(unittest.TestCase):
     def test_saved_secrets_and_messages_stay_on_the_server(self):
         self.sign_in()
         self.settings.save({"GMAIL_APP_PASSWORD": "app-secret", "BLUEBUBBLES_PASSWORD": "bb-secret",
-                            "QR_CALENDARS": "https://cal.example/private-abc/basic.ics"})
+                            "QR_CALENDARS": "https://cal.example/private-abc/basic.ics",
+                            "QR_CLAUDE_KEY": "ai-secret", "QR_CLAUDE_ADMIN_KEY": "admin-secret"})
         shown = json.dumps(self.call("state")[1])
-        for secret in ("app-secret", "bb-secret", "private-abc", KEY, "ramen", "Sam Lee"):
+        for secret in ("app-secret", "bb-secret", "private-abc", "ai-secret", "admin-secret", KEY, "ramen", "Sam Lee"):
             self.assertNotIn(secret, shown)
         self.assertIn("cal.example", shown)
+
+    def test_a_cloud_model_is_saved_once_agreed_and_working(self):
+        self.sign_in()
+        seen = []
+        server, url = serve(provider({"/v1/chat": chat_answer(), "/v1/models": {"data": [{"id": "b"}, {"id": "a"}]}}, seen))
+        self.addCleanup(server.shutdown)
+        with mock.patch.dict(cloud.PROVIDERS["openai"], url=url + "/v1"):
+            asked = {"name": "openai", "key": "sk-secret", "model": "gpt-6-luna"}
+            self.assertEqual(self.call("save_ai", asked)[1]["error"], "Tick the box first.")
+            self.assertEqual(seen, [])
+            status, state = self.call("save_ai", dict(asked, agree=True))
+            self.assertEqual((status, state["ai"]["kind"], state["ai"]["providers"]["openai"]["saved"]), (200, "openai", True))
+            self.assertNotIn("sk-secret", json.dumps(state))
+            self.assertEqual(state["stats"]["periods"]["1"]["total"]["n"], 1)
+        self.assertEqual(self.call("ai_off")[1]["ai"]["kind"], "off")
+        self.assertEqual(self.call("save_ai", {"name": "custom", "url": url + "/v1", "model": "a"})[0], 200)  # At home, so no box to tick.
+        self.assertEqual(self.call("ai_models", {"name": "custom", "url": url + "/v1"})[1]["models"], ["a", "b"])
+        self.assertEqual(self.call("save_ai", {"name": "claude", "agree": True})[1]["error"], "Enter the API key.")
+        state = self.call("forget_ai", {"name": "openai"})[1]
+        self.assertFalse(state["ai"]["providers"]["openai"]["saved"])
+        self.assertEqual(state["ai"]["kind"], "custom")
+
+    def test_a_saved_key_is_not_sent_to_a_new_address(self):
+        self.sign_in()
+        self.settings.save({"QR_CUSTOM_URL": "https://good.example/v1", "QR_CUSTOM_KEY": "sk-secret"})
+        seen = []
+        server, url = serve(provider({"/v1/models": {"data": []}}, seen))
+        self.addCleanup(server.shutdown)
+        self.call("ai_models", {"name": "custom", "url": url + "/v1"})
+        self.assertNotIn("Authorization", seen[0]["headers"])
+
+    def test_the_pairing_code_as_a_picture_only_where_it_is_safe(self):
+        self.sign_in()
+        self.assertTrue(self.call("pairing_code")[1]["qr"])  # Tailscale
+        self.settings.save({"QR_ADDRESS": "192.168.1.5"})
+        self.assertIsNone(self.call("pairing_code")[1]["qr"])
+        self.settings.save({"QR_ADDRESS": "https://reply.example.com"})
+        self.assertTrue(self.call("pairing_code")[1]["qr"])
 
     def test_saved_password_is_not_sent_to_a_new_address(self):
         self.sign_in()

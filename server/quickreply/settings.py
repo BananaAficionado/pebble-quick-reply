@@ -12,6 +12,11 @@ class Settings:
         self._lock = threading.Lock()
         self._memory = {}  # Stands in for the file when there isn't one.
 
+    @property
+    def folder(self):
+        """Where anything else worth keeping goes. None if nothing is kept."""
+        return os.path.dirname(os.path.abspath(self._path)) if self._path else None
+
     def _file(self):
         if not self._path:
             return dict(self._memory)

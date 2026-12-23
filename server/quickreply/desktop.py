@@ -1,0 +1,74 @@
+"""The server inside the desktop app, which starts it, shows its page and stops it.
+
+They talk over stdin and stdout. The app writes one line, a secret that opens the management page without a
+password, and this answers with one line of JSON saying where it is. When stdin closes, the app has gone.
+"""
+
+import json
+import os
+import socket
+import sys
+import threading
+
+from . import admin
+from .__main__ import Server, begin, handler
+from .host import Host
+from .settings import Settings
+
+PHONE_PORT, PAGE_PORT = 8787, 8788
+
+
+def tell(**what):
+    print(json.dumps(what), flush=True)
+
+
+def free(port):
+    """Asks as well as tries, as some systems let two programs listen on one port."""
+    with socket.socket() as s:
+        s.settimeout(0.3)
+        if s.connect_ex(("127.0.0.1", port)) == 0:
+            return False
+    try:
+        with socket.socket() as s:
+            s.bind(("0.0.0.0", port))
+        return True
+    except OSError:
+        return False
+
+
+def start(folder, token):
+    """The two servers. Raises ValueError or OSError with why it can't."""
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    settings = Settings(os.path.join(folder, "settings.env"))
+    first = not settings.all().get("QR_KEY")
+    begin(settings)
+    port = int(settings.all().get("QR_PORT") or PHONE_PORT)
+    if not free(port):
+        # Later on the phone knows the port, so it can't just move.
+        port = next((p for p in range(port + 1, port + 20) if first and free(p)), None)
+        if not port:
+            raise ValueError("Another program is using port %s. Close it, then start Quick Reply again."
+                             % (settings.all().get("QR_PORT") or PHONE_PORT))
+    if first:
+        settings.save({"QR_PORT": port, "QR_PUBLIC_PORT": port, "QR_AI": "off"})
+    host = Host(settings, desktop=token)
+    phone = Server(("0.0.0.0", port), handler(host))
+    page = Server(("127.0.0.1", PAGE_PORT if free(PAGE_PORT) else 0), admin.handler(host))
+    return phone, page
+
+
+def main(folder):
+    token = sys.stdin.readline().strip()
+    if len(token) < 32:
+        sys.exit("The desktop app starts this.")
+    try:
+        phone, page = start(folder, token)
+    except (ValueError, OSError) as e:
+        tell(error=str(e) if isinstance(e, ValueError) else "Can't start: %s" % (e.strerror or type(e).__name__))
+        sys.exit(1)
+    for server in (phone, page):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    tell(page=page.server_port, phone=phone.server_port)
+    while sys.stdin.readline():
+        pass
+    os._exit(0)  # Without waiting for anything that's still being fetched.

@@ -1,15 +1,19 @@
 """The running server: builds the service from the settings, and rebuilds it when they change."""
 
+import ipaddress
 import json
+import os
+import socket
 import threading
 import time
 import urllib.request
 from collections import deque
 
-from . import context
+from . import cloud, context
 from .demo import Trial
 from .secure import Channel
 from .service import Service
+from .stats import Stats
 from .suggest import Ollama
 
 PLACE_LASTS = 3 * 86400  # Better no weather than last week's city.
@@ -38,14 +42,44 @@ def connectors(env):
     return out
 
 
-def suggester(env, phone_place=lambda: None):
-    urls, model = listed(env.get("OLLAMA_URLS")), env.get("OLLAMA_MODEL")
-    return Ollama(urls, model, context=context.build(env, phone_place), facts_model=env.get("OLLAMA_FACTS_MODEL")) if urls and model else None
+def suggester(env, phone_place=lambda: None, stats=None, note=None):
+    """Whatever suggests replies, or None if that's off or not set up."""
+    kind = cloud.chosen(env)
+    if kind == "off":
+        return None
+    if kind == "ollama":
+        urls, model = listed(env.get("OLLAMA_URLS")), env.get("OLLAMA_MODEL")
+        return Ollama(urls, model, context=context.build(env, phone_place), facts_model=env.get("OLLAMA_FACTS_MODEL"),
+                      stats=stats) if urls and model else None
+    place = cloud.account(env, kind)
+    return cloud.Cloud(place, context.build(env, phone_place), env.get("QR_AI_FACTS") == "1", stats, int(env.get("QR_AI_LIMIT") or 0),
+                       note=note) if place and place["model"] else None
+
+
+def own_address(towards):
+    """This computer's address on the way to another. Nothing is sent."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect((towards, 9))
+            return ipaddress.ip_address(s.getsockname()[0])
+        except OSError:
+            return None
+
+
+def addresses():
+    """Where a phone could reach this computer: over Tailscale, and on the home network."""
+    tailscale, home = own_address("100.100.100.100"), own_address("192.0.2.1")
+    tailscale = tailscale if tailscale and tailscale in ipaddress.ip_network("100.64.0.0/10") else None
+    if home and (home == tailscale or home.is_loopback or not home.is_private):
+        home = None
+    return {"tailscale": str(tailscale or ""), "home": str(home or "")}
 
 
 class Host:
-    def __init__(self, settings):
+    def __init__(self, settings, desktop=None):
         self.settings = settings
+        self.desktop = desktop  # What the desktop app proves itself with. None on a server.
+        self.stats = Stats(settings.folder and os.path.join(settings.folder, "stats.json"))
         self.started = time.time()
         self.phone_seen = None
         self.replies = 0
@@ -62,7 +96,7 @@ class Host:
         """Puts the settings into effect. Raises ValueError, changing nothing, if they can't be."""
         env = self.settings.all()
         channel = Channel(env.get("QR_KEY", "").strip().lower())
-        service = Service(connectors(env) + [self.trial], suggester(env, self.phone_place), listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"),
+        service = Service(connectors(env) + [self.trial], suggester(env, self.phone_place, self.stats, self.note), listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"),
                           int(env.get("QR_POLL_SECONDS") or 60))
         with self._lock:
             old, self.service, self.channel = self.service, service, channel
@@ -71,6 +105,11 @@ class Host:
             old.stop()
         threading.Thread(target=service.poll_forever, daemon=True).start()
         service.rehearse()
+
+    @property
+    def model_problem(self):
+        """Why the latest message got no suggestions from a cloud model."""
+        return getattr(self.service.suggester, "problem", "")
 
     def note(self, text, bad=False):
         """Remembers that something happened. Never who wrote, or what."""

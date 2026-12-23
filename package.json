@@ -1,8 +1,8 @@
 {
   "name": "quick-reply",
-  "description": "Reply to iPhone messages from a Pebble, through a server you run yourself",
+  "description": "Reply to iPhone messages from a Pebble, through an app on your own computer",
   "author": "BananaAficionado",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "keywords": [
     "pebble-app"
   ],
@@ -29,12 +29,12 @@
     "usesPermissions": [
       {
         "name": "LocalNetwork",
-        "reason": "To reach the reply server you run",
+        "reason": "To reach Quick Reply on your computer",
         "required": true
       },
       {
         "name": "Location",
-        "reason": "For the weather in suggested replies, if you set your server to follow your phone",
+        "reason": "For the weather in suggested replies, if you have it follow your phone",
         "required": false
       }
     ],

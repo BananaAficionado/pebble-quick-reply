@@ -23,7 +23,8 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
-  # Suggests the replies. Take this out if you already run Ollama, and put its address in OLLAMA_URLS.
+  # Suggests the replies. Take this out if you already run Ollama, and put its address in OLLAMA_URLS. Or take it out and
+  # choose Claude, ChatGPT, Gemini, Cloudflare or another on the page, or none.
   # The page downloads the model, under Suggestions.
   ollama:
     image: ollama/ollama:0.40.19

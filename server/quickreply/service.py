@@ -33,6 +33,10 @@ class Service:
         self.errors = {}  # What is wrong with each connector that isn't answering.
 
     @property
+    def suggester(self):
+        return self._suggester
+
+    @property
     def names(self):
         return list(self._connectors)
 
@@ -144,10 +148,12 @@ class Service:
     def rehearse(self):
         """Has the model read its instructions for each kind of message once. A slow machine takes half a
         minute over that the first time, and seconds from then on."""
+        if getattr(self._suggester, "costs", False):
+            return
         if hasattr(self._suggester, "warm"):
             self._model.submit(self._suggester.warm)
         for text in REHEARSAL if self._suggester else ():
-            self._model.submit(self._suggester, "Sam", [Message("rehearsal", t, 0) for t in text.split("|")])
+            self._model.submit(self._suggester, "Sam", [Message("rehearsal", t, 0) for t in text.split("|")], None, False)
 
     def _wants_reply(self, thread):
         return (self._suggester is not None and thread.can_reply and not thread.last_me
@@ -188,11 +194,13 @@ class Service:
         return entry["result"]
 
     def poll_forever(self):
-        """Drafts suggestions as messages arrive, so they are ready when the watch asks."""
+        """Drafts suggestions as messages arrive, so they are ready when the watch asks. A model that's
+        paid for waits until a message opens on the watch."""
+        ahead = not getattr(self._suggester, "costs", False)
         while not self._stopped.is_set():
             try:
                 threads, _ = self.threads(max_age=0)
-                for t in [t for t in threads if time.time() - t.ts < 3600][:3]:
+                for t in [t for t in threads if ahead and time.time() - t.ts < 3600][:3]:
                     if self._wants_reply(t):
                         self._job(t)
             except Exception as e:

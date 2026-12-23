@@ -11,7 +11,7 @@ because you use another VPN. Both are free.
 | Open to the internet | No | The phone's port only | The phone's port only |
 | Good for | Most people | People with a domain | People without one |
 
-Either way the server stays at home. Cloudflare only passes sealed messages along: it can see when they pass
+Either way Quick Reply stays at home. Cloudflare only passes sealed messages along: it can see when they pass
 and how big they are, but can't read or change them. Only someone with your pairing code can.
 
 > [!NOTE]
@@ -22,7 +22,23 @@ and how big they are, but can't read or change them. Only someone with your pair
 > Only ever point Cloudflare at port **8787**. Port 8788 is the management page, which should stay on your own network.
 > It refuses anything that comes through Cloudflare, in case of a mistake.
 
-## With a domain
+## With the desktop app
+
+For the [Mac](macos.md), [Windows](windows.md) or [Linux](linux.md) app. You need your own domain.
+
+1. [Add your domain](https://developers.cloudflare.com/fundamentals/manage-domains/add-site/) to a free Cloudflare account.
+2. In the dashboard, go to **Networking**, then **Tunnels**, and choose **Create a tunnel**. Name it and pick your computer's system.
+3. Run the commands it shows. They install `cloudflared`, which then starts with the computer.
+4. Open the tunnel's **Routes**, choose **Add route**, then **Published application**. Enter the address you want, such as
+   `reply.example.com`, and `http://localhost:8787` as the **Service URL**.
+5. In Quick Reply, open **Settings**, enter `https://reply.example.com` and choose **Save**.
+6. Open **Phone**, choose **Your web address**, and [pair](phone.md#2-pair) with the new code.
+
+> [!NOTE]
+> If port 8787 was taken when you first opened Quick Reply, it uses the next free one. It's the number after the colon in the pairing
+> code for Tailscale or home Wi-Fi. Use that in step 4 instead.
+
+## With a server and a domain
 
 1. [Add your domain](https://developers.cloudflare.com/fundamentals/manage-domains/add-site/) to a free Cloudflare account.
 2. In the dashboard, go to **Networking**, then **Tunnels**, and choose **Create a tunnel**. Name it and pick **Docker**.
@@ -42,7 +58,7 @@ Don't put a Cloudflare Access sign-in in front of it. The watch can't sign in, a
 Not using `./quick-reply`? Run cloudflared however you like, such as from the TrueNAS catalog. Point it at your server's
 address and the phone port, then set the `https://` address on the management page, under **Settings**.
 
-## Without a domain, using a Worker
+## With a server and no domain, using a Worker
 
 A [Worker](https://developers.cloudflare.com/workers/) gives you a free `workers.dev` address and hands requests to
 your tunnel. The free plan allows 100,000 requests a day, far more than a watch makes. It uses
@@ -63,8 +79,10 @@ your tunnel. The free plan allows 100,000 requests a day, far more than a watch 
 ## Can the whole server run on Cloudflare?
 
 No, and it's better that it doesn't. The server keeps connections open to your Mac and to WhatsApp and Messenger, which
-Workers can't do. It would also put your messages on somebody else's computers. Cloudflare's AI models would mean
-the same, so suggestions only come from a model you run yourself.
+Workers can't do. It would also put your messages on somebody else's computers.
+
+Cloudflare can run just the AI model for you, free for most people. That does send it your messages: see
+[Choose an AI model](models.md#cloudflare).
 
 `cloudflared tunnel --url` gives a temporary address without an account. It changes each time it starts, so it's only
 good for a quick try.

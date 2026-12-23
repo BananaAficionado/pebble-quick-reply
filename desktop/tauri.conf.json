@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Quick Reply",
+  "version": "0.6.0",
+  "identifier": "io.github.bananaaficionado.quickreply",
+  "build": { "frontendDist": "panel" },
+  "app": {
+    "withGlobalTauri": true,
+    "macOSPrivateApi": true,
+    "windows": [],
+    "security": { "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
+  },
+  "bundle": {
+    "active": true,
+    "category": "Utility",
+    "publisher": "BananaAficionado",
+    "homepage": "https://github.com/BananaAficionado/pebble-quick-reply",
+    "license": "MIT",
+    "licenseFile": "../LICENSE",
+    "copyright": "MIT licence",
+    "shortDescription": "Answer iPhone messages from a Pebble",
+    "longDescription": "The companion to the Quick Reply watch app. It runs on your own computer, passes messages between your accounts and your Pebble, and suggests replies if you like.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico", "icons/icon.png"],
+    "resources": { "server/": "server/" },
+    "macOS": { "minimumSystemVersion": "12.0", "signingIdentity": "-", "dmg": { "windowSize": { "width": 600, "height": 380 }, "appPosition": { "x": 160, "y": 180 }, "applicationFolderPosition": { "x": 440, "y": 180 } } },
+    "windows": { "webviewInstallMode": { "type": "downloadBootstrapper" }, "nsis": { "installMode": "currentUser" } },
+    "linux": { "deb": { "depends": ["libayatana-appindicator3-1 | libappindicator3-1"] } }
+  }
+}
