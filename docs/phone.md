@@ -90,3 +90,4 @@ Contains** to a single space, choose **Run Immediately** and turn **Notify When 
 - [Choose an AI model](models.md) to have replies suggested.
 - Write your own quick replies, and connect a calendar, under **Suggestions**.
 - Match the watch's dark mode and colour in Quick Reply's settings in the Pebble app. Apps can't read those from the watch yet.
+- Archived WhatsApp chats are left out. To see them on the watch, turn on **Show archived WhatsApp chats** in the same place.

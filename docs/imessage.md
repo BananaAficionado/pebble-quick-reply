@@ -40,6 +40,12 @@ Then enter the BlueBubbles password and choose **Test and connect**.
 
 If macOS asks whether Quick Reply may find devices on your local network, allow it. It's how it reaches another Mac.
 
+## 4. Allow the first reply
+
+The first time you send a reply, the Mac asks whether **BlueBubbles** may control **Messages**. Nothing is sent until someone
+clicks **Allow** on that Mac, so do this once while you're sitting at it: send yourself a message, answer it from the watch, and
+click **Allow**.
+
 ## If something's wrong
 
 <details>
@@ -51,8 +57,11 @@ Open BlueBubbles and check that it says it's running, and on which port. If it i
 <details>
 <summary><b>Messages arrive but replies don't send</b></summary>
 
-Open **System Settings → Privacy & Security → Automation** and check that BlueBubbles may control **Messages**. Then send one
-message by hand from Messages on the Mac to be sure it's signed in.
+Look for a window on the Mac asking whether BlueBubbles may control **Messages**, on every screen, and click **Allow**. A reply that
+was already waiting may go out when you do, or it may have expired, so check the chat before you send it again.
+
+If there's no window, open **System Settings → Privacy & Security → Automation** and turn on **Messages** under BlueBubbles. Then
+send one message by hand from Messages on the Mac to be sure it's signed in.
 
 </details>
 <details>

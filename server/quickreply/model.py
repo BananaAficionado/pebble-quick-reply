@@ -33,6 +33,7 @@ class Thread:
     unread: bool = False
     can_reply: bool = True
     group: bool = False
+    archived: bool = False  # Put away on the service. Listed only for a phone that asks.
     extra: dict = field(default_factory=dict)
 
     @property

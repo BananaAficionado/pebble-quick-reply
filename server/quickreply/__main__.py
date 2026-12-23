@@ -19,17 +19,17 @@ REFUSED = {"unreadable": "Refused a phone with the wrong pairing code",
 
 def run(service, request):
     """One decrypted request in, (status, body) out."""
-    op = request.get("op")
+    op, archived = request.get("op"), request.get("archived") is True  # The phone's own setting.
     try:
         if op == "threads":
             threads, offline = service.threads()
             return 200, {"offline": offline, "canned": service.canned,
-                         "threads": [row(service, t) for t in threads[:20]]}
+                         "threads": [row(service, t) for t in threads if archived or not t.archived][:20]}
         if op == "newest":
             seen = [str(s) for s in request.get("seen") or []][-50:]
             if request.get("opened"):
                 service.opened()
-            thread, message = service.newest(seen, min(float(request.get("wait", 0)), 20))
+            thread, message = service.newest(seen, min(float(request.get("wait", 0)), 20), archived=archived)
             return 200, {"canned": service.canned, "thread": thread and dict(
                 row(service, thread), text=message.text if not thread.group or not message.who
                 else "%s: %s" % (message.who, message.text), who=message.who)}

@@ -30,6 +30,9 @@ function look() {
   return stored('settings', {}).look || { dark: false, accent: '0055aa' };
 }
 
+// Archived WhatsApp chats are left out unless this is on.
+function archived() { return !!stored('settings', {}).archived; }
+
 function sendLook() {
   send({ CMD: 'look', SEQ: 0, ID: '', DATA: pack([[look().dark ? '1' : '0', String(parseInt(look().accent, 16) || 0)]]) });
 }
@@ -128,7 +131,7 @@ function seen() { return stored('seen', []); }
 
 // Shows the latest message as a popup, then keeps watching for more while the popup is open.
 function watchForNew(seq, wait) {
-  request({ op: 'newest', seen: seen(), wait: wait, opened: !popupShown }, (wait + 25) * 1000, function (error, r) {
+  request({ op: 'newest', seen: seen(), wait: wait, opened: !popupShown, archived: archived() }, (wait + 25) * 1000, function (error, r) {
     // Tailscale or the phone's network may still be waking up.
     if ((error === UNREACHABLE || error === UNREACHABLE_ONLINE) && !popupShown && ++openTries < 5) {
       return setTimeout(function () { watchForNew(seq, wait); }, 700 * openTries);
@@ -186,7 +189,7 @@ var commands = {
   },
   threads: function (seq) {
     if (!isPaired()) return needsSetup(seq);
-    request({ op: 'threads' }, 25000, function (error, r) {
+    request({ op: 'threads', archived: archived() }, 25000, function (error, r) {
       if (error) return answer('threads', seq, '', error);
       locate(r.locate);
       var rows = r.threads.slice(0, 15).map(function (t) {
@@ -247,10 +250,14 @@ Pebble.addEventListener('configmessage', function (e) {
   var m = e.data || {};
   var s = settings();
   settingsUntil = Date.now() + 5 * 60000;
-  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look() });
+  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look(), archived: archived() });
   if (m.type === 'look') {
     save({ look: { dark: !!m.dark, accent: String(m.accent) } });
     sendLook();
+    return e.respond({});
+  }
+  if (m.type === 'archived') {
+    save({ archived: !!m.on });
     return e.respond({});
   }
   if (m.type === 'test') {

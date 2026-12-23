@@ -14,6 +14,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m unittest test_server
       - run: node ../tests/location.js
+      - run: node ../tests/archived.js
       - name: Set it up as the README says
         run: |
           ./quick-reply setup 127.0.0.1
@@ -46,6 +47,8 @@ jobs:
           sleep 10
           ask chat_ways '{"name": "whatsapp"}' | grep '"qr"'
           ask chat_ways '{"name": "messenger"}' | grep '"facebook"'
+          # Archived chats come from the bridge's own list, so its layout has to stay as expected.
+          docker compose exec -T quick-reply python -c "from quickreply.matrix import Archive; a = Archive('/data/chats/whatsapp/whatsapp.db'); a.refresh(); assert not a._failed"
           ./quick-reply chats | grep 'already set up'
       - if: failure()
         run: docker compose logs

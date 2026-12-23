@@ -150,6 +150,10 @@ What keeps the risk low, following the bridges' own [advice](https://docs.mau.fi
 - Turn on two-factor authentication for Facebook first.
 - Keep the bridges current. New versions come out monthly: change the version in `compose.yaml`, then run `./quick-reply update`.
 
+Chats you've archived in WhatsApp are left out, even when a new message arrives. If **Keep chats archived** is off in WhatsApp, a new
+message can bring a chat back there but not here. To include them all, turn on **Show archived WhatsApp chats** in Quick Reply's
+settings in the Pebble app.
+
 To stop, choose **Disconnect** on the page, or remove it under **Linked Devices** in WhatsApp.
 
 ## Look after it

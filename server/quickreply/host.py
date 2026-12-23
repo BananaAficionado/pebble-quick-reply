@@ -24,7 +24,7 @@ def listed(text, separator=","):
     return [part.strip() for part in (text or "").split(separator) if part.strip()]
 
 
-def connectors(env):
+def connectors(env, folder=None):
     out = []
     if env.get("QR_DEMO") == "1":
         from .demo import Demo
@@ -37,8 +37,10 @@ def connectors(env):
         out.append(IMessage(env["BLUEBUBBLES_URL"], env["BLUEBUBBLES_PASSWORD"], env.get("QR_FILTERED") == "1"))
     for name in ("whatsapp", "messenger"):
         if env.get("QR_MATRIX_URL") and env.get("QR_" + name.upper()) == "1":
-            from .matrix import Chats
-            out.append(Chats(name, env["QR_MATRIX_URL"], env["QR_MATRIX_TOKEN"], env["QR_BRIDGE_SECRET"]))
+            from .matrix import Archive, Chats
+            keeps = name == "whatsapp" and folder
+            out.append(Chats(name, env["QR_MATRIX_URL"], env["QR_MATRIX_TOKEN"], env["QR_BRIDGE_SECRET"],
+                             archive=Archive(os.path.join(folder, "chats", name, name + ".db")) if keeps else None))
     return out
 
 
@@ -96,7 +98,7 @@ class Host:
         """Puts the settings into effect. Raises ValueError, changing nothing, if they can't be."""
         env = self.settings.all()
         channel = Channel(env.get("QR_KEY", "").strip().lower())
-        service = Service(connectors(env) + [self.trial], suggester(env, self.phone_place, self.stats, self.note), listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"),
+        service = Service(connectors(env, self.settings.folder) + [self.trial], suggester(env, self.phone_place, self.stats, self.note), listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"),
                           int(env.get("QR_POLL_SECONDS") or 60))
         with self._lock:
             old, self.service, self.channel = self.service, service, channel

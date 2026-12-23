@@ -1,8 +1,11 @@
+import contextlib
 import email.policy
 import hashlib
+import io
 import json
 import os
 import re
+import sqlite3
 import tempfile
 from pathlib import Path
 import threading
@@ -22,7 +25,7 @@ from nacl.bindings import crypto_secretbox, crypto_secretbox_open
 from quickreply.__main__ import handler, run, begin
 from quickreply.demo import Demo
 from quickreply import admin, chats, cloud, desktop, pair
-from quickreply.matrix import Bridge, Chats, Matrix
+from quickreply.matrix import Archive, Bridge, Chats, Matrix
 from quickreply.gmail import Gmail, body_text
 from quickreply.host import Host
 from quickreply.settings import Settings
@@ -565,6 +568,55 @@ class ChatRooms(unittest.TestCase):
         thread, = self.chats.threads()
         self.assertEqual((thread.name, thread.group, thread.last_me, thread.can_reply), ("Sam Lee", False, True, True))
         self.assertEqual([(m.who, m.text) for m in self.chats.messages(thread)], [("Sam", "Hello"), ("Sam", "[Photo] Look!"), ("", "Nice")])
+
+    def test_archived_chats_are_left_out(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            path = os.path.join(folder, "whats app.db")
+            db = sqlite3.connect(path)
+            self.addCleanup(db.close)
+            # As whatsmeow makes them, and written to while they're read.
+            db.executescript("""PRAGMA journal_mode=WAL;
+                CREATE TABLE whatsmeow_chat_settings (our_jid TEXT, chat_jid TEXT, muted_until BIGINT NOT NULL DEFAULT 0,
+                    pinned BOOLEAN NOT NULL DEFAULT false, archived BOOLEAN NOT NULL DEFAULT false, PRIMARY KEY (our_jid, chat_jid));
+                CREATE TABLE whatsmeow_lid_map (lid TEXT PRIMARY KEY, pn TEXT UNIQUE NOT NULL);""")
+            db.execute("INSERT INTO whatsmeow_lid_map VALUES ('9', '61400111222')")
+
+            def put(chat, archived):
+                db.execute("INSERT OR REPLACE INTO whatsmeow_chat_settings (our_jid, chat_jid, archived) VALUES ('me', ?, ?)", (chat, archived))
+                db.commit()
+
+            service = Service([Chats("whatsapp", "", "", "", self.matrix, self.bridge, Archive(path))])
+            self.addCleanup(service.stop)
+
+            def shown(**asked):
+                """How many a phone gets, both in its list and as something new."""
+                service.refresh()
+                listed = len(run(service, dict({"op": "threads"}, **asked))[1]["threads"])
+                service._listed_at = 0
+                with mock.patch("quickreply.service.time.time", return_value=1700000060):
+                    new = run(service, dict({"op": "newest", "wait": 0}, **asked))[1]["thread"]
+                self.assertEqual(listed, int(bool(new)))
+                return listed
+
+            self.take(self.said("$1", "Hi"), state=[self.state("m.bridge", "x", {
+                "bridgebot": "@whatsappbot:quickreply.local", "channel": {"id": "9@lid"}})])
+            self.assertEqual(shown(), 1)
+            put("61400111222@s.whatsapp.net", True)  # Under the other name for the same person.
+            self.assertEqual(shown(), 0)
+            self.take(self.said("$2", "Hello?"))
+            self.assertEqual(shown(), 0)
+            self.assertEqual(shown(archived=True), 1)
+            self.assertEqual(shown(archived="false"), 0)
+            put("9@lid", False)
+            self.assertEqual(shown(), 1)
+            put("9@lid", True)
+            self.assertEqual(shown(), 0)
+            db.execute("DROP TABLE whatsmeow_lid_map")
+            db.commit()
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertEqual((shown(), shown()), (0, 0))  # As last known.
+            self.assertEqual(said.getvalue().count("archived chats:"), 1)
+            db.close()
 
     def test_messages_from_before_linking_are_not_unread(self):
         made = lambda ts: dict(self.state("m.room.create", "", {}), origin_server_ts=1000 * ts)

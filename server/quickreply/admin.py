@@ -194,7 +194,7 @@ class Page:
         return {
             "version": __version__, "desktop": bool(host.desktop), "found": addresses(), "uptime": int(time.time() - host.started),
             "address": env.get("QR_ADDRESS", ""), "timezone": env.get("QR_TIMEZONE", ""),
-            "demo": env.get("QR_DEMO") == "1", "accounts": accounts, "conversations": sum(t.service != "test" for t in threads),
+            "demo": env.get("QR_DEMO") == "1", "accounts": accounts, "conversations": sum(t.service != "test" and not t.archived for t in threads),
             "phone_seen": host.phone_seen and int(host.phone_seen), "replies": host.replies,
             "ai": self._ai(env), "stats": host.stats.summary(),
             "model": env.get("OLLAMA_MODEL", ""), "servers": models, "pull": host.pull,

@@ -110,7 +110,7 @@ class Service:
                 self._listed_at = 0
         return bool(demo)
 
-    def newest(self, seen, wait=0, fresh_seconds=600):
+    def newest(self, seen, wait=0, fresh_seconds=600, archived=False):
         """The latest incoming message not in `seen`, waiting up to `wait` seconds for one.
 
         The phone is told about a message by the app it came from, so we can be asked for it
@@ -122,7 +122,7 @@ class Service:
         while True:
             threads, _ = self.threads(max_age=0.2)
             for t in threads:
-                if not t.last_me and t.key not in seen and time.time() - t.ts < fresh_seconds:
+                if (archived or not t.archived) and not t.last_me and t.key not in seen and time.time() - t.ts < fresh_seconds:
                     message = next((m for m in reversed(self.messages(t)) if not m.me), None)
                     if message:
                         if self._wants_reply(t):
@@ -200,7 +200,7 @@ class Service:
         while not self._stopped.is_set():
             try:
                 threads, _ = self.threads(max_age=0)
-                for t in [t for t in threads if ahead and time.time() - t.ts < 3600][:3]:
+                for t in [t for t in threads if ahead and not t.archived and time.time() - t.ts < 3600][:3]:
                     if self._wants_reply(t):
                         self._job(t)
             except Exception as e:

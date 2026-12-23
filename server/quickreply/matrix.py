@@ -1,6 +1,7 @@
 """WhatsApp and Messenger, through the bridges that chats.py sets up."""
 
 import json
+import sqlite3
 import threading
 import time
 import urllib.error
@@ -8,6 +9,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from collections import OrderedDict
+from contextlib import closing
 
 from .chats import BRIDGES, DOMAIN, ME
 from .model import Message, Offline, Thread, Uncertain
@@ -57,6 +59,7 @@ def plain(answer):
 class Room:
     def __init__(self):
         self.bridge, self.name, self.unread, self.encrypted = None, "", 0, False
+        self.chat = ""  # What the other service calls it.
         self.people = {}
         self.power = {}
         self.since = 0  # When the bridge made this room.
@@ -68,6 +71,7 @@ class Room:
             if kind == "m.bridge":
                 bot = str(content.get("bridgebot", ""))
                 self.bridge = next((b for b in BRIDGES if bot == "@%sbot:%s" % (b, DOMAIN)), self.bridge)
+                self.chat = str((content.get("channel") or {}).get("id") or "")
             elif kind == "m.room.create":
                 self.since = int(event.get("origin_server_ts", 0) / 1000)
             elif kind == "m.room.name":
@@ -280,13 +284,43 @@ class Bridge:
             self._call("POST", "v3/logout/" + urllib.parse.quote(login["id"], safe=""), {}, timeout=30)
 
 
+class Archive:
+    """Which WhatsApp chats are archived, from what the bridge keeps for itself. It can also mark their rooms,
+    but not one that's archived for the first time after linking."""
+
+    def __init__(self, path):
+        self._path, self._chats, self._others, self._failed = path, {}, {}, False
+
+    def refresh(self):
+        try:
+            with closing(sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(self._path), uri=True, timeout=1)) as db:
+                chats = dict(db.execute("SELECT chat_jid, archived FROM whatsmeow_chat_settings"))
+                pairs = db.execute("SELECT lid, pn FROM whatsmeow_lid_map WHERE lid || '@lid' IN (SELECT chat_jid FROM whatsmeow_chat_settings)"
+                                   " OR pn || '@s.whatsapp.net' IN (SELECT chat_jid FROM whatsmeow_chat_settings)").fetchall()
+        except sqlite3.Error as e:
+            if not self._failed:  # What was last known still holds.
+                print("archived chats: %s" % e, flush=True)
+            self._failed = True
+            return
+        others = {}
+        for lid, number in pairs:
+            lid, number = lid + "@lid", number + "@s.whatsapp.net"
+            others[lid], others[number] = number, lid
+        self._chats, self._others, self._failed = chats, others, False
+
+    def __contains__(self, chat):
+        # WhatsApp knows a person by a number and by an ID, and may have used either.
+        return bool(self._chats.get(chat, self._chats.get(self._others.get(chat))))
+
+
 class Chats:
     """One service's conversations. Only ever answers in them: it can't start one."""
 
-    def __init__(self, name, url, token, secret, matrix=None, bridge=None):
+    def __init__(self, name, url, token, secret, matrix=None, bridge=None, archive=None):
         self.name, self._title = name, BRIDGES[name]["title"]
         self._matrix = matrix or Matrix.at(url, token)
         self._bridge = bridge or Bridge(name, secret)
+        self._archive = archive
         self._problem, self._asked = None, 0
 
     def _check(self, max_age=20):
@@ -302,11 +336,16 @@ class Chats:
         # Bridges can't always say that older messages were read, so only what came after linking counts as
         # unread. Not after this room was made: a new message can be what made it.
         linked = min((room.since for _, room in rooms), default=0)
+        if self._archive:
+            self._archive.refresh()
         for room_id, room in rooms:
             m = next(reversed(room.events.values()))
             out.append(Thread(self.name, room_id, room.title, m.text, m.ts, m.id, m.me, unread=room.unread > 0 and not m.me and m.ts >= linked,
-                              can_reply=room.can_reply, group=len(room.others) > 1))
-        return sorted(out, key=lambda t: -t.ts)[:15]
+                              can_reply=room.can_reply, group=len(room.others) > 1,
+                              archived=bool(self._archive) and room.chat in self._archive))
+        out.sort(key=lambda t: -t.ts)
+        # Counted apart, so archived ones don't take the place of others.
+        return [t for t in out if not t.archived][:15] + [t for t in out if t.archived][:15]
 
     def messages(self, thread):
         return self._matrix.messages(thread.raw_id)[-10:]
