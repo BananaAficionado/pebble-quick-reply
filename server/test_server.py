@@ -68,6 +68,11 @@ def fake(routes, seen):
     return Fake
 
 
+def private(path):
+    """Whether only its owner can read a file. Windows decides that by the folder, which is the user's own."""
+    return os.name == "nt" or os.stat(path).st_mode & 0o777 == 0o600
+
+
 class Phone:
     """What src/pkjs/secure.js does, on a server's own Channel class."""
 
@@ -622,7 +627,7 @@ class ChatRooms(unittest.TestCase):
             settings = Settings(os.path.join(folder, "settings.env"))
             self.assertTrue(chats.set_up(os.path.join(folder, "chats"), settings))
             files = [p for p in Path(folder).rglob("*") if p.is_file()]
-            self.assertEqual({p.stat().st_mode & 0o777 for p in files}, {0o600})
+            self.assertTrue(all(private(p) for p in files))
             before = {p: p.read_bytes() for p in files}
             self.assertFalse(chats.set_up(os.path.join(folder, "chats"), settings))
             self.assertEqual(before, {p: p.read_bytes() for p in files})
@@ -852,7 +857,7 @@ class Numbers(unittest.TestCase):
         self.assertEqual(got["30"]["total"]["n"], 3)
         self.assertEqual(stats.summary()["daily"][-1], {"day": "2026-12-23", "n": 2, "tokens": 540})
         self.assertEqual(Stats(self.path, lambda: day[0]).summary(), stats.summary())  # Kept over a restart.
-        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+        self.assertTrue(private(self.path))
         day[0] = date(2027, 6, 1)
         stats.add("ollama", "small", True, 1, 1, 1)
         self.assertNotIn("2026-12-23", Path(self.path).read_text())  # Old days go.
@@ -988,9 +993,10 @@ class ManagementPage(unittest.TestCase):
         self.assertEqual(settings.all(), first)
         with self.assertRaises(SystemExit):
             begin(Settings(os.path.join(self.folder.name, "short.env"), {"QR_PASSWORD": "short"}))
-        os.chmod(path, 0)  # As when the app's user is changed.
-        with self.assertRaisesRegex(SystemExit, "another user"):
-            begin(settings)
+        if os.name != "nt":
+            os.chmod(path, 0)  # As when the app's user is changed.
+            with self.assertRaisesRegex(SystemExit, "another user"):
+                begin(settings)
 
     def test_through_cloudflare(self):
         self.sign_in()
@@ -1011,7 +1017,7 @@ class ManagementPage(unittest.TestCase):
         self.assertIn("SameSite=Strict", self.set_cookie)
         self.assertEqual(self.call("setup", {"code": admin.setup_code(KEY), "password": "another password"})[0], 403)
         self.assertNotIn(self.PASSWORD, Path(self.path).read_text())
-        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+        self.assertTrue(private(self.path))
 
     def test_guessing_is_slowed(self):
         self.sign_in()

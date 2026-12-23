@@ -418,7 +418,7 @@ const pages = {
     return [
       head('Suggestions', 'The three replies offered for each message.'),
       aiCard(),
-      card('suggestions', 'Try it', cloudAi() ? 'Goes to ' + cloudAi().company + ', as a real message would. No one else gets it.' : 'Only the model and your settings are used. Nothing is sent to anyone.', null, say.node, e1, el('.row', null, go), result),
+      card('suggestions', 'Try it', cloudAi() ? 'Goes to ' + cloudAi().company + ', as a real message would. No one else gets it.' : 'Only tries the suggestions. No message is sent.', null, say.node, e1, el('.row', null, go), result),
       el('.two', null,
         card('calendar', 'Calendars', 'Used only when a message is about a day or time', pill(state.calendars.length ? state.calendars.length + ' added' : 'None', state.calendars.length ? 'good' : ''),
             el('ul.list', null, state.calendars.map((name, index) => el('li', null, el('.grow', null, name), el('span.end', null, action('Remove', 'danger', async () => changed(await call('remove_calendar', { index }), 'Removed.'), e3))))),
@@ -488,7 +488,8 @@ const pages = {
 
   settings() {
     const e1 = problem(), e2 = problem();
-    const address = field('This server’s address', { value: state.address, placeholder: '100.x.y.z', autocapitalize: 'off' }, 'as your phone reaches it, or https://… through Cloudflare');
+    const address = state.desktop ? field('Web address', { value: state.address, placeholder: 'https://reply.example.com', autocapitalize: 'off' }, 'only if you use Cloudflare')
+      : field('This server’s address', { value: state.address, placeholder: '100.x.y.z', autocapitalize: 'off' }, 'as your phone reaches it, or https://… through Cloudflare');
     const zone = field('Time zone', { value: state.timezone, placeholder: Intl.DateTimeFormat().resolvedOptions().timeZone });
     const old = field('Current password', { type: 'password', autocomplete: 'current-password' });
     const next = field('New password', { type: 'password', autocomplete: 'new-password' }, 'at least 10 characters');
@@ -501,7 +502,7 @@ const pages = {
         !state.desktop && card('settings', 'This page’s password', 'Signs out everywhere when it changes', null, old.node, next.node, e2,
           el('.row', null, action('Change password', 'main', async () => { await call('change_password', { old: old.input.value, new: next.input.value }); toast('Changed. Sign in again.'); gate(true); }, e2)))),
       state.desktop ? card('activity', 'Backing up and updating', null, null,
-        el('p', null, 'Everything you’ve set is in one folder. To see it, choose ', el('b', null, 'Show the Data Folder'), ' from Quick Reply’s icon. It holds your keys and passwords, so keep any copy private. Messages are never stored.'),
+        el('p', null, 'Everything you’ve set is in one folder. To see it, choose ', el('b', null, 'Show the Data Folder'), ' from the menu of Quick Reply’s icon (right-click it). It holds your keys and passwords, so keep any copy private. Messages are never stored.'),
         el('p', null, 'To update, install the ', out('https://github.com/BananaAficionado/pebble-quick-reply/releases/latest', 'latest version'), ' over this one. Your settings are kept.'))
       : card('activity', 'Moving, backing up, updating', null, null,
         el('p', null, 'All settings are in the ', el('code', null, 'data'), ' folder beside the server. Copy the whole folder to move it to another computer, then run ', el('code', null, './quick-reply setup NEW_ADDRESS'), '. In TrueNAS or another app manager, move the app’s data storage instead. Messages are never stored.'),
