@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
-        with: {path: out, merge-multiple: true}
+        with: {path: out, merge-multiple: true, pattern: "{quick-reply,desktop-*}"}
       - env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           version=$(jq -r .version package.json)

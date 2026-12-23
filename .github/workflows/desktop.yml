@@ -30,7 +30,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb file
+          sudo apt-get install -qy libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb imagemagick file
       - run: pip install -q -r server/requirements.txt pyinstaller==6.22.3
       - name: Test the server on this system
         run: python -m unittest test_server
@@ -59,15 +59,18 @@ jobs:
               cp -R "/tmp/dmg/Quick Reply.app" /Applications/
               hdiutil detach -quiet /tmp/dmg
               codesign --verify --deep --strict "/Applications/Quick Reply.app"
-              python desktop/try_it.py app "/Applications/Quick Reply.app/Contents/MacOS/quick-reply" ;;
+              python desktop/try_it.py app "/Applications/Quick Reply.app/Contents/MacOS/quick-reply" pictures ;;
             Windows)
               powershell -Command "Start-Process -Wait out/Quick-Reply-Windows.exe -ArgumentList /S"
-              python desktop/try_it.py app "$LOCALAPPDATA/Quick Reply/quick-reply.exe" ;;
+              python desktop/try_it.py app "$LOCALAPPDATA/Quick Reply/quick-reply.exe" pictures ;;
             Linux)
               sudo apt-get install -qy ./out/Quick-Reply-Linux.deb
-              xvfb-run -a dbus-run-session python desktop/try_it.py app /usr/bin/quick-reply
+              xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session python desktop/try_it.py app /usr/bin/quick-reply pictures
               chmod +x out/Quick-Reply-Linux.AppImage
-              APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a dbus-run-session python desktop/try_it.py app out/Quick-Reply-Linux.AppImage ;;
+              APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session python desktop/try_it.py app out/Quick-Reply-Linux.AppImage ;;
           esac
       - uses: actions/upload-artifact@v5
         with: {name: "desktop-${{ matrix.name }}", path: out/, if-no-files-found: error}
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with: {name: "pictures-${{ matrix.name }}", path: pictures/, retention-days: 7}
