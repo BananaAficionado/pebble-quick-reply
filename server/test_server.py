@@ -1077,6 +1077,13 @@ class Updating(unittest.TestCase):
             self.assertEqual([t["update"] for t in self.told], told, mode)
             self.assertEqual(host.updates.state()["checked"] > 0, mode != "off")
 
+    def test_the_app_and_the_server_agree_on_the_key_and_version(self):
+        from quickreply import __version__
+        about = json.loads((self.HERE.parent / "desktop" / "tauri.conf.json").read_text())
+        source = (self.HERE / "quickreply" / "updates.py").read_text()
+        self.assertEqual(about["plugins"]["updater"]["pubkey"], re.search(r'(?m)^PUBLIC_KEY = "(.*)"$', source)[1])
+        self.assertEqual({about["version"], json.loads((self.HERE.parent / "package.json").read_text())["version"]}, {__version__})
+
     def test_the_first_choice_is_to_be_told(self):
         self.assertEqual(self.host().updates.mode, "notify")
 

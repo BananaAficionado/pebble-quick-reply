@@ -12,5 +12,6 @@
 | The watch | `quick-reply.pbw`, or the [Pebble store](https://apps.repebble.com/3160ae8272a64c4c95c9cb3c) | [Watch and iPhone](https://github.com/BananaAficionado/pebble-quick-reply/blob/main/docs/phone.md) |
 
 The apps aren't registered with Apple or Microsoft, so each shows a warning the first time. The guides say what to do.
-`SHA256SUMS.txt` lets you check a download.
+`SHA256SUMS.txt` lets you check a download. Copies that [update themselves](https://github.com/BananaAficionado/pebble-quick-reply/blob/main/docs/updates.md)
+use the `.app.tar.gz` files, `Quick-Reply-Server-Update.zip` and `latest.json`.
 
