@@ -24,12 +24,12 @@ import urllib.error
 import urllib.request
 import zipfile
 from email.message import EmailMessage
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 from nacl.bindings import crypto_secretbox, crypto_secretbox_open
 from nacl.signing import SigningKey
 
-from quickreply.__main__ import handler, run, begin
+from quickreply.__main__ import Server, handler, run, begin
 from quickreply.demo import Demo
 from quickreply import admin, chats, cloud, desktop, pair, updates
 from quickreply.matrix import Archive, Bridge, Chats, Matrix
@@ -48,7 +48,7 @@ KEY = "a1" * 32
 
 
 def serve(handler_class):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler_class)
+    server = Server(("127.0.0.1", 0), handler_class)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, "http://127.0.0.1:%d" % server.server_port
 
@@ -985,6 +985,10 @@ class DesktopApp(unittest.TestCase):
         self.assertTrue(desktop.free(phone.server_port))
         for server in desktop.start(folder, self.TOKEN):
             server.server_close()
+
+    def test_starting_never_waits_for_a_name_to_be_looked_up(self):
+        with mock.patch.object(socket, "getfqdn", side_effect=AssertionError("Looked it up")):
+            Server(("127.0.0.1", 0), BaseHTTPRequestHandler).server_close()
 
     def test_a_second_copy_says_why_it_cannot_start(self):
         folder, phone, _ = self.start()
