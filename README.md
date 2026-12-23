@@ -49,6 +49,7 @@ Then, for all of them:
   Messenger, if you add them, keep the last 7 days. If you choose a cloud model, messages you open are sent to that company.
 - **Shows what the AI uses.** Response times, tokens, and how much of your plan is Quick Reply.
 - **Works by touch or buttons.** Scroll, tap and swipe on the Time 2 and Round 2, or use the buttons on any of them.
+- **Updates as you like.** It installs new versions by itself, tells you about them, or doesn't check. [More](docs/updates.md)
 
 <table><tr>
 <td width="70%"><img src="docs/page.jpg" alt="Quick Reply's window: whether the phone, computer, accounts and AI model are connected, and what to do next"></td>

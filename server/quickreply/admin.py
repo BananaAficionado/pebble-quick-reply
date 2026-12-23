@@ -10,6 +10,7 @@ import hmac
 import ipaddress
 import json
 import os
+import pkgutil
 import re
 import secrets
 import threading
@@ -18,16 +19,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler
-from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from . import __version__, cloud, context
+from . import cloud, context
 from .host import DEFAULT_CANNED, addresses, connectors, listed, suggester
 from .matrix import CONNECTING, Bridge, Refused
 from .model import Message, Offline, Uncertain
 
-STATIC = Path(__file__).with_name("static")
 FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.css": ("app.css", "text/css; charset=utf-8"),
          "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml"), "/shortcut.svg": ("shortcut.svg", "image/svg+xml")}
 SESSION_SECONDS = 12 * 3600
@@ -192,7 +191,7 @@ class Page:
                               "ok": name in running and name not in offline, "error": errors.get(name, ""),
                               "connecting": errors.get(name) == CONNECTING}
         return {
-            "version": __version__, "desktop": bool(host.desktop), "found": addresses(), "uptime": int(time.time() - host.started),
+            "version": host.updates.version, "updates": host.updates.state(), "desktop": bool(host.desktop), "found": addresses(), "uptime": int(time.time() - host.started),
             "address": env.get("QR_ADDRESS", ""), "timezone": env.get("QR_TIMEZONE", ""),
             "demo": env.get("QR_DEMO") == "1", "accounts": accounts, "conversations": sum(t.service != "test" and not t.archived for t in threads),
             "phone_seen": host.phone_seen and int(host.phone_seen), "replies": host.replies,
@@ -576,6 +575,29 @@ class Page:
             raise Wrong("Enter a time zone such as Europe/London.") from None
         return self._apply({"QR_ADDRESS": address, "QR_TIMEZONE": timezone}, "Changed the settings")
 
+    # Updates
+
+    def _update(self, run):
+        try:
+            run()
+        except ValueError as e:
+            raise Wrong("%s." % e) from None
+        return self.state()
+
+    def save_updates(self, mode="", **_):
+        return self._update(lambda: self._host.updates.choose(mode))
+
+    def check_updates(self, **_):
+        return self._update(self._host.updates.check)
+
+    def install_update(self, **_):
+        return self._update(self._host.updates.install)
+
+    def update_ended(self, problem="", later=False, **_):
+        """From the desktop app."""
+        self._host.updates.finished(str(problem), bool(later))
+        return {}
+
     def _confirm(self, password):
         if not self._host.desktop and not self._doors.knows(password):
             raise Wrong("That isn't the current password.", 403)
@@ -642,7 +664,7 @@ def handler(host):
                 return self._json(200, {"set_up": doors.is_set_up(), "desktop": bool(host.desktop), "inside": doors.inside(self._token())})
             if self.path in FILES:
                 name, kind = FILES[self.path]
-                return self._send(200, (STATIC / name).read_bytes(), kind)
+                return self._send(200, pkgutil.get_data("quickreply", "static/" + name), kind)
             self._json(404, {"error": "Not found"})
 
         do_HEAD = do_GET

@@ -97,7 +97,7 @@ and choose one. It can run on this computer for free, or come from Claude, ChatG
 
 | To | Do this |
 |---|---|
-| Update | Install the latest version the same way. Your settings are kept |
+| Update | It tells you when there's a new version. To have it install them by itself, or not check, see **[Update Quick Reply](updates.md)** |
 | Back up | Choose **Show the Data Folder** from the icon's menu, and copy it somewhere private. It holds your keys and passwords |
 | Pause it | Choose **Pause Quick Reply** from the icon's menu |
 | Remove it | `sudo apt remove quick-reply`, `sudo dnf remove quick-reply`, or delete the AppImage |

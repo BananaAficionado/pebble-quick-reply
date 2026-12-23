@@ -171,7 +171,8 @@ The management page shows whether everything is connected, and lets you change i
 | `./quick-reply new-key` | Locks out every paired phone, such as a lost one |
 | `./quick-reply reset-password` | Lets you choose a new password for the page |
 
-**To update an app manager's copy**, pull the image again and restart it. Your settings are kept.
+**To update it**, open **Settings** on the page. It can install new versions by itself, tell you, or not check. See
+**[Update Quick Reply](updates.md)**.
 
 **To back it up**, keep a copy of the `data` folder and `.env` somewhere private. They hold your keys and passwords.
 

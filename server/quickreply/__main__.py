@@ -5,7 +5,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import admin, pair
+from . import admin, pair, updates
 from .host import Host
 from .model import Offline, Uncertain
 from .secure import Rejected
@@ -164,9 +164,10 @@ def begin(settings):
 def main():
     if sys.argv[1:2] == ["--desktop"]:
         from . import desktop
-        return desktop.main(sys.argv[2])
+        return desktop.main(*sys.argv[2:])
     settings = Settings(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("QR_SETTINGS"),
                         {**os.environ, "QR_TIMEZONE": os.environ.get("QR_TIMEZONE") or os.environ.get("TZ") or "UTC"})
+    updates.boot(settings.folder)
     begin(settings)
     env = settings.all()
     try:
@@ -183,6 +184,8 @@ def main():
     if not env.get("QR_ADMIN_PASSWORD"):
         # Of no use once a password has been chosen.
         print("Open the management page and choose a password. Setup code: %s" % admin.setup_code(env["QR_KEY"]), flush=True)
+    host.updates.start()
+    updates.settle(settings.folder, *phone)
     Server(phone, handler(host)).serve_forever()
 
 

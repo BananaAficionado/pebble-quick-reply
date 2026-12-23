@@ -58,7 +58,8 @@ impl Server {
     }
 
     /// Starts it and waits until it answers. `tell` is called now and whenever it stops by itself.
-    pub fn start(&self, program: &Path, folder: &Path, tell: impl Fn() + Send + 'static) {
+    /// `about` is this program's version and how it was installed. `heard` gets whatever it says later.
+    pub fn start(&self, program: &Path, folder: &Path, about: &[String], tell: impl Fn() + Send + 'static, heard: impl Fn(Value) + Send + 'static) {
         let mut me = self.0.lock().unwrap();
         if me.child.is_some() {
             return;
@@ -69,7 +70,7 @@ impl Server {
         let round = me.round;
         let name = if cfg!(windows) { "quick-reply-server.exe" } else { "quick-reply-server" };
         let mut command = Command::new(program.join(name));
-        command.arg("--desktop").arg(folder).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        command.arg("--desktop").arg(folder).args(about).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         // An AppImage points these at its own libraries, which aren't for the server.
         for name in ["LD_LIBRARY_PATH", "PYTHONHOME", "PYTHONPATH"] {
             command.env_remove(name);
@@ -123,7 +124,10 @@ impl Server {
         std::thread::spawn(move || {
             let mut rest = String::new();
             while lines.read_line(&mut rest).unwrap_or(0) > 0 {
-                rest.clear(); // Read, so it never waits for us. It says nothing about messages.
+                if let Ok(what) = serde_json::from_str::<Value>(&rest) {
+                    heard(what); // Never about messages.
+                }
+                rest.clear();
             }
             let mut inside = me.0.lock().unwrap();
             if inside.round == round && inside.child.is_some() {
@@ -157,7 +161,7 @@ impl Server {
     }
 
     /// Does what one of the management page's buttons does.
-    pub fn ask(&self, action: &str) -> Result<Value, String> {
+    pub fn ask(&self, action: &str, fields: Value) -> Result<Value, String> {
         let (port, secret) = {
             let me = self.0.lock().unwrap();
             (me.port.ok_or("Quick Reply is paused.")?, me.secret.clone())
@@ -165,8 +169,10 @@ impl Server {
         let broken = |_| "Quick Reply isn't answering.".to_string();
         let mut line = TcpStream::connect(("127.0.0.1", port)).map_err(broken)?;
         line.set_read_timeout(Some(Duration::from_secs(30))).map_err(broken)?;
+        let fields = fields.to_string();
         let request = format!(
-            "POST /api/{action} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nX-Quick-Reply: 1\r\nX-Quick-Reply-App: {secret}\r\nContent-Length: 2\r\n\r\n{{}}"
+            "POST /api/{action} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nX-Quick-Reply: 1\r\nX-Quick-Reply-App: {secret}\r\nContent-Length: {}\r\n\r\n{fields}",
+            fields.len()
         );
         line.write_all(request.as_bytes()).map_err(broken)?;
         let mut answer = String::new();

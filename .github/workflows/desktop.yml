@@ -3,7 +3,7 @@ name: Desktop apps
 on:
   push:
     branches: ["**"]
-    paths: ["desktop/**", "server/quickreply/**", "server/requirements.txt", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "server/quickreply/**", "server/requirements.txt", ".github/workflows/desktop.yml", ".github/release.py"]
   workflow_call:
 permissions:
   contents: read
@@ -13,11 +13,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15, name: Mac-Apple-Silicon, bundles: "app,dmg"}
-          - {os: macos-15-intel, name: Mac-Intel, bundles: "app,dmg"}
-          - {os: windows-2025, name: Windows, bundles: nsis}
+          - {os: macos-15, name: Mac-Apple-Silicon, bundles: "app,dmg", old: app}
+          - {os: macos-15-intel, name: Mac-Intel, bundles: "app,dmg", old: app}
+          - {os: windows-2025, name: Windows, bundles: nsis, old: nsis}
           # The oldest one there is, as what's built here only runs on the same age or newer.
-          - {os: ubuntu-22.04, name: Linux, bundles: "deb,rpm,appimage"}
+          - {os: ubuntu-22.04, name: Linux, bundles: "deb,rpm,appimage", old: appimage}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults: {run: {shell: bash}}
@@ -30,7 +30,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb imagemagick file
+          sudo apt-get install -qy libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb imagemagick file libfuse2
       - run: pip install -q -r server/requirements.txt pyinstaller==6.22.3
       - name: Test the server on this system
         run: python -m unittest test_server
@@ -46,7 +46,9 @@ jobs:
           mkdir out
           cd desktop/target/release/bundle
           case $RUNNER_OS in
-            macOS) mv dmg/*.dmg "$GITHUB_WORKSPACE/out/Quick-Reply-${{ matrix.name }}.dmg" ;;
+            macOS)
+              mv dmg/*.dmg "$GITHUB_WORKSPACE/out/Quick-Reply-${{ matrix.name }}.dmg"
+              COPYFILE_DISABLE=1 tar -C macos -czf "$GITHUB_WORKSPACE/out/Quick-Reply-${{ matrix.name }}.app.tar.gz" "Quick Reply.app" ;;
             Windows) mv nsis/*.exe "$GITHUB_WORKSPACE/out/Quick-Reply-Windows.exe" ;;
             Linux) for kind in deb rpm AppImage; do mv "${kind,,}"/*."$kind" "$GITHUB_WORKSPACE/out/Quick-Reply-Linux.$kind"; done ;;
           esac
@@ -72,6 +74,34 @@ jobs:
           esac
       - uses: actions/upload-artifact@v5
         with: {name: "desktop-${{ matrix.name }}", path: out/, if-no-files-found: error}
+      # An older copy, with a key made just for this, finds the version above on this computer and installs it.
+      - name: Build an older version
+        run: |
+          npx -y @tauri-apps/cli@2.11.5 signer generate --ci -p "" -w "$RUNNER_TEMP/test.key" > /dev/null
+          jq -n --arg key "$(cat "$RUNNER_TEMP/test.key.pub")" '{version: "0.0.1", plugins: {updater: {pubkey: $key,
+            endpoints: ["http://127.0.0.1:8099/latest.json"], dangerousInsecureTransportProtocol: true}}}' > old.json
+          npx -y @tauri-apps/cli@2.11.5 build --bundles ${{ matrix.old }} --config old.json -- --locked
+        working-directory: desktop
+      - name: See it update itself
+        run: |
+          cp -R out site
+          export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/test.key")"
+          QR_TEST_PUBLIC_KEY="$(cat "$RUNNER_TEMP/test.key.pub")" python .github/release.py site http://127.0.0.1:8099/
+          built=desktop/target/release/bundle
+          case $RUNNER_OS in
+            macOS)
+              rm -rf "/Applications/Quick Reply.app"
+              cp -R "$built/macos/Quick Reply.app" /Applications/
+              python desktop/try_it.py update "/Applications/Quick Reply.app/Contents/MacOS/quick-reply" app site
+              codesign --verify --deep --strict "/Applications/Quick Reply.app" ;;
+            Windows)
+              powershell -Command "Start-Process -Wait (Get-Item $built/nsis/*.exe) -ArgumentList /S"
+              python desktop/try_it.py update "$LOCALAPPDATA/Quick Reply/quick-reply.exe" nsis site ;;
+            Linux)
+              cp "$built"/appimage/*.AppImage old.AppImage
+              xvfb-run -a dbus-run-session python desktop/try_it.py update "$PWD/old.AppImage" appimage site
+              cmp old.AppImage out/Quick-Reply-Linux.AppImage ;;
+          esac
       - if: always()
         uses: actions/upload-artifact@v5
         with: {name: "pictures-${{ matrix.name }}", path: pictures/, retention-days: 7}

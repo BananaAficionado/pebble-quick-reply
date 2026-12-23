@@ -24,13 +24,23 @@ jobs:
     uses: ./.github/workflows/desktop.yml
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [watch, desktop]
+    needs: [watch, desktop, image]  # Copies look here once this is out, so everything has to be ready.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
         with: {path: out, merge-multiple: true, pattern: "{quick-reply,desktop-*}"}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - uses: actions/setup-node@v5
+        with: {node-version: "22"}
+      - run: pip install -q -r server/requirements.txt
+      - name: Sign what updates itself
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATE_KEY_PASSWORD }}
+        run: python .github/release.py out
       - env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           version=$(jq -r .version package.json)

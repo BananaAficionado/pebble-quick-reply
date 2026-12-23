@@ -67,7 +67,7 @@ and choose one. It can run on this Mac for free, or come from Claude, ChatGPT, G
 
 | To | Do this |
 |---|---|
-| Update | Download the latest version and drag it to Applications again. Your settings are kept |
+| Update | It tells you when there's a new version. To have it install them by itself, or not check, see **[Update Quick Reply](updates.md)** |
 | Back up | Right-click the icon, choose **Show the Data Folder**, and copy it somewhere private. It holds your keys and passwords |
 | Pause it | Click the icon, then **Pause** |
 | Remove it | Turn off **Open at login**, quit it, and drag it from Applications to the Bin. To delete your settings too, delete the data folder first |

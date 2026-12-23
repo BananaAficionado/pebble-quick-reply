@@ -10,6 +10,9 @@
     "windows": [],
     "security": { "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
   },
+  "plugins": {
+    "updater": { "pubkey": "", "endpoints": ["https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/latest.json"], "windows": { "installMode": "quiet" } }
+  },
   "bundle": {
     "active": true,
     "category": "Utility",

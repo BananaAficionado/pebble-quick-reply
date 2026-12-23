@@ -3,9 +3,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod server;
+mod update;
 
 use serde_json::{json, Value};
 use server::Server;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -29,6 +31,9 @@ struct Shell {
     awake: Sender<bool>,
     checks: Mutex<Vec<(&'static str, CheckMenuItem<Wry>)>>,
     power: Mutex<Option<MenuItem<Wry>>>,
+    updates: Mutex<Option<MenuItem<Wry>>>,
+    /// A new version is being put in place.
+    updating: AtomicBool,
 }
 
 fn shell(app: &AppHandle) -> tauri::State<'_, Shell> {
@@ -56,20 +61,22 @@ fn pref(app: &AppHandle, name: &str) -> bool {
     prefs(app)[name].as_bool().unwrap_or(name == "dock")
 }
 
+fn save_pref(app: &AppHandle, name: &str, value: Value) {
+    let mut all = prefs(app);
+    all[name] = value;
+    if let Some(path) = prefs_file(app) {
+        let _ = std::fs::create_dir_all(path.parent().unwrap());
+        let _ = std::fs::write(path, all.to_string());
+    }
+}
+
 fn set_pref(app: &AppHandle, name: &str, on: bool) {
     match name {
         "login" => {
             let auto = app.autolaunch();
             let _ = if on { auto.enable() } else { auto.disable() };
         }
-        "awake" | "dock" => {
-            let mut all = prefs(app);
-            all[name] = json!(on);
-            if let Some(path) = prefs_file(app) {
-                let _ = std::fs::create_dir_all(path.parent().unwrap());
-                let _ = std::fs::write(path, all.to_string());
-            }
-        }
+        "awake" | "dock" => save_pref(app, name, json!(on)),
         _ => return,
     }
     apply_prefs(app);
@@ -220,19 +227,19 @@ fn build_panel(app: &AppHandle) -> tauri::Result<()> {
 fn glance(app: AppHandle) -> Value {
     let server = &shell(&app).server;
     let mut out = json!({
-        "running": server.running(), "starting": server.starting(), "error": server.error(), "mac": cfg!(target_os = "macos"),
+        "running": server.running(), "starting": server.starting() || shell(&app).updating.load(Ordering::SeqCst), "error": server.error(), "mac": cfg!(target_os = "macos"),
         "version": app.package_info().version.to_string(),
         "prefs": {"login": pref(&app, "login"), "awake": pref(&app, "awake"), "dock": pref(&app, "dock")},
     });
     if server.running() {
-        out["state"] = server.ask("state").unwrap_or(Value::Null);
+        out["state"] = server.ask("state", json!({})).unwrap_or(Value::Null);
     }
     out
 }
 
 #[tauri::command(async)]
 fn send_test(app: AppHandle) -> Result<Value, String> {
-    shell(&app).server.ask("send_test")
+    shell(&app).server.ask("send_test", json!({}))
 }
 
 #[tauri::command(async)]
@@ -267,13 +274,20 @@ fn run(app: &AppHandle, what: &str) {
         "test" => {
             let app = app.clone();
             std::thread::spawn(move || {
-                let _ = shell(&app).server.ask("send_test");
+                let _ = shell(&app).server.ask("send_test", json!({}));
             });
         }
         "folder" => {
             if let Ok(folder) = app.path().app_data_dir() {
                 let _ = app.opener().open_path(folder.to_string_lossy(), None::<&str>);
             }
+        }
+        "updates" if shell(app).server.running() => {
+            show_main(app, "settings");
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let _ = shell(&app).server.ask("check_updates", json!({}));
+            });
         }
         "updates" => {
             let _ = app.opener().open_url(RELEASES, None::<&str>);
@@ -307,6 +321,9 @@ fn changed(app: &AppHandle) {
 }
 
 fn launch(app: &AppHandle) {
+    if shell(app).updating.load(Ordering::SeqCst) {
+        return;
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         let folder = app.path().app_data_dir().map_err(|e| e.to_string());
@@ -317,7 +334,9 @@ fn launch(app: &AppHandle) {
             let _ = app2.run_on_main_thread(move || changed(&inner));
         };
         if let (Ok(folder), Ok(program)) = (folder, program) {
-            shell(&app).server.start(&program.join("server"), &folder, tell);
+            let about = [app.package_info().version.to_string(), update::kind().to_string()];
+            let app2 = app.clone();
+            shell(&app).server.start(&program.join("server"), &folder, &about, tell, move |what| update::said(&app2, &what));
         }
     });
 }
@@ -332,6 +351,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         check("dock", "Show in the Dock")?,
     );
     let power = item("power", "Start Quick Reply")?;
+    let updates = item("updates", "Check for Updates…")?;
     let menu = Menu::with_items(
         app,
         &[
@@ -351,12 +371,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         &line()?,
         &power,
         &item("folder", "Show the Data Folder")?,
-        &item("updates", "Check for Updates…")?,
+        &updates,
         &line()?,
         &item("quit", "Quit Quick Reply")?,
     ])?;
     *shell(app).checks.lock().unwrap() = vec![("login", login), ("awake", awake), ("dock", dock)];
     *shell(app).power.lock().unwrap() = Some(power);
+    *shell(app).updates.lock().unwrap() = Some(updates);
 
     let picture = if cfg!(target_os = "macos") {
         tauri::include_image!("icons/tray-mac.png")
@@ -386,6 +407,8 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_main(app, "")))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .invoke_handler(tauri::generate_handler![glance, send_test, choose, act])
         .manage(Shell {
@@ -395,6 +418,8 @@ fn main() {
             awake: keeper(),
             checks: Mutex::default(),
             power: Mutex::default(),
+            updates: Mutex::default(),
+            updating: AtomicBool::new(false),
         })
         .setup(move |app| {
             let app = app.handle();
@@ -403,6 +428,7 @@ fn main() {
                 build_panel(app)?;
             }
             apply_prefs(app);
+            let quiet = update::after(app).unwrap_or(quiet);
             launch(app);
             if !quiet {
                 show_main(app, "");

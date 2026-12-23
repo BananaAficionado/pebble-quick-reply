@@ -9,6 +9,7 @@ const ICONS = {
   activity: 'M3 12h4l3-8 4 16 3-8h4',
   usage: 'M4 20h16M7 16v-5M12 16V5M17 16v-8',
   settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  update: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6',
   server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
   mail: 'M3 5h18v14H3zM3 6l9 7 9-7',
   calendar: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4',
@@ -296,6 +297,39 @@ function opening() {
     more('On iOS 26 or earlier', el('p', null, 'Only Messages can open Quick Reply by itself. In Shortcuts, tap Automation, then +, then Message. Set Message Contains to a single space, choose Run Immediately and turn Notify When Run off. Tap Next and add Launch Watch App on Watch. For other apps, open Quick Reply on the watch yourself.')));
 }
 
+const RELEASES = 'https://github.com/BananaAficionado/pebble-quick-reply/releases/latest';
+function updatesCard() {
+  const u = state.updates, error = problem(), hint = el('p.dim.small'), byHand = state.desktop ? 'Install the new version over this one. Your settings are kept.' : 'This version needs more than its own files. In Docker, TrueNAS or another app manager, pull the image again and restart it.';
+  const says = {
+    auto: u.silent ? 'Checks once a day, and installs when your watch hasn’t been used for 10 minutes. Quick Reply is away for a few seconds.' : u.how ? 'Installing needs this computer’s password, so you’ll be told instead, with a button to install.' : 'This copy can’t replace itself, so you’ll be told instead.',
+    notify: 'Checks once a day. ' + (state.desktop ? 'You’ll get a notification.' : 'This page will say so.'), off: 'Never checks by itself. You can still check here.' };
+  const pick = choose('When there’s a new version', [['auto', 'Install automatically'], ['notify', 'Tell me'], ['off', 'Don’t check']], u.mode, async (mode) => {
+    hint.textContent = says[mode];
+    if (mode === state.updates.mode) return;
+    error.textContent = '';
+    try { state = await call('save_updates', { mode }); toast('Saved.'); } catch (e) { error.textContent = e.message; }
+  });
+  const status = u.installing ? pill('Installing', 'warn') : u.available ? pill(u.latest + ' is out', 'warn') : u.checked ? pill('Up to date', 'good') : null;
+  return card('update', 'Updates', 'You have version ' + state.version + (u.checked ? '. Checked ' + ago(u.checked).toLowerCase() : ''), status, pick.node, hint,
+    u.installing ? el('p', null, 'Installing version ' + u.latest + '. ' + (state.desktop ? 'Quick Reply will close and open again.' : 'You’ll need to sign in again.')) : u.problem && !u.by_hand && el('p.error', null, u.problem + '.'), u.available && u.by_hand && el('p', null, byHand), error,
+    !u.installing && el('.row', null, u.available && !u.by_hand && action('Install ' + u.latest, 'main', async () => { changed(await call('install_update'), 'Installing…'); returning(); }, error),
+      action('Check now', '', async () => { const next = await call('check_updates'); changed(next, next.updates.available ? 'Version ' + next.updates.latest + ' is out.' : 'You have the latest version.'); }, error),
+      out(RELEASES, u.available && u.by_hand ? 'Get it' : 'What’s new')),
+    !state.desktop && el('p.dim.small', null, 'This updates Quick Reply itself. Ollama and the WhatsApp and Messenger bridges are updated separately.'));
+}
+// A server is gone for a moment while it starts as the new version. This page has to come from that one too.
+async function returning() {
+  if (state.desktop) return;
+  const was = state.version;
+  for (let i = 0; i < 90; i++) {
+    await new Promise((done) => setTimeout(done, 2000));
+    try {
+      const next = await call('state');
+      if (!next.updates.installing || next.version !== was) return state && changed(next, next.updates.problem ? 'That didn’t work.' : 'Done.');
+    } catch (e) { if (!state) return location.reload(); }
+  }
+}
+
 const pages = {
   overview() {
     const a = state.accounts, on = Object.values(a).filter((x) => x.on), broken = on.filter((x) => !x.ok);
@@ -305,6 +339,7 @@ const pages = {
     const stop = (name, title, [look, text], to) => el('a.stop', { href: '#' + to }, el('.badge' + (look ? '.' + look : ''), null, icon(name)), el('b', null, title), el('span.dim.small', null, text));
     const link = (s) => el('.link' + (s[0] === 'good' ? '.live' : ''));
     const todo = [
+      state.updates.available && ['Update to version ' + state.updates.latest, state.updates.installing ? 'Installing now.' : 'You have ' + state.version + '. Your settings are kept.', 'settings'],
       state.desktop && !state.found.tailscale && !state.address && ['Get Tailscale', 'It’s free, and lets your phone reach this computer when you’re out. Without it, Quick Reply works on your home Wi-Fi only.', 'phone'],
       !state.phone_seen && ['Pair your phone', 'Copy the pairing code into the Pebble app.', 'phone'],
       !on.length && ['Connect an account', state.demo ? 'You’re seeing made-up conversations until you do.' : 'Nothing to show on the watch until you do.', 'accounts'],
@@ -501,12 +536,11 @@ const pages = {
           el('p.dim.small', null, state.desktop ? ['Leave this empty unless you use ', out(GUIDE + 'cloudflare.md', 'Cloudflare'), '. The computer’s own addresses are found by themselves. After changing it, pair again.'] : 'Changing the address changes the pairing code, so pair again afterwards.')),
         !state.desktop && card('settings', 'This page’s password', 'Signs out everywhere when it changes', null, old.node, next.node, e2,
           el('.row', null, action('Change password', 'main', async () => { await call('change_password', { old: old.input.value, new: next.input.value }); toast('Changed. Sign in again.'); gate(true); }, e2)))),
-      state.desktop ? card('activity', 'Backing up and updating', null, null,
-        el('p', null, 'Everything you’ve set is in one folder. To see it, choose ', el('b', null, 'Show the Data Folder'), ' from the menu of Quick Reply’s icon (right-click it). It holds your keys and passwords, so keep any copy private. Messages are never stored.'),
-        el('p', null, 'To update, install the ', out('https://github.com/BananaAficionado/pebble-quick-reply/releases/latest', 'latest version'), ' over this one. Your settings are kept.'))
-      : card('activity', 'Moving, backing up, updating', null, null,
-        el('p', null, 'All settings are in the ', el('code', null, 'data'), ' folder beside the server. Copy the whole folder to move it to another computer, then run ', el('code', null, './quick-reply setup NEW_ADDRESS'), '. In TrueNAS or another app manager, move the app’s data storage instead. Messages are never stored.'),
-        el('p', null, 'To update, replace the program’s files and run ', el('code', null, './quick-reply update'), ', or use your app manager’s update button.')),
+      updatesCard(),
+      state.desktop ? card('activity', 'Backing up', null, null,
+        el('p', null, 'Everything you’ve set is in one folder. To see it, choose ', el('b', null, 'Show the Data Folder'), ' from the menu of Quick Reply’s icon (right-click it). It holds your keys and passwords, so keep any copy private. Messages are never stored.'))
+      : card('activity', 'Moving and backing up', null, null,
+        el('p', null, 'All settings are in the ', el('code', null, 'data'), ' folder beside the server. Copy the whole folder to move it to another computer, then run ', el('code', null, './quick-reply setup NEW_ADDRESS'), '. In TrueNAS or another app manager, move the app’s data storage instead. Messages are never stored.')),
     ];
   },
 };
@@ -641,12 +675,12 @@ async function refresh() {
   const live = view === 'overview' || view === 'activity' || (state && state.pull && !state.pull.error);
   // Accounts has forms, so it's only redrawn when an account has changed and nothing is being filled in.
   const watched = view === 'accounts' && state && Object.values(state.accounts).some((a) => a.on && !a.ok);
-  const usage = view === 'usage' && state;
-  if ((live || watched || usage) && !document.hidden) {
+  const usage = view === 'usage' && state, settings = view === 'settings' && state;
+  if ((live || watched || usage || settings) && !document.hidden) {
     try {
-      const part = () => JSON.stringify(usage ? state.stats.periods : state.accounts), before = state && part();
+      const part = () => JSON.stringify(usage ? state.stats.periods : settings ? [state.updates.latest, state.updates.installing, state.updates.problem] : state.accounts), before = state && part();
       state = await call('state');
-      if (state && (live || ((view === 'accounts' || view === 'usage') && part() !== before && !filling()))) draw();
+      if (state && (live || (['accounts', 'usage', 'settings'].includes(view) && part() !== before && !filling()))) draw();
     } catch (e) { if (!state) return; toast(e.message); }
   }
   if (state) timer = setTimeout(refresh, 5000);

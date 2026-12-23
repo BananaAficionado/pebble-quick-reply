@@ -1,3 +1,4 @@
+import base64
 import contextlib
 import email.policy
 import hashlib
@@ -5,7 +6,11 @@ import io
 import json
 import os
 import re
+import shutil
+import socket
 import sqlite3
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 import threading
@@ -17,14 +22,16 @@ from zoneinfo import ZoneInfo
 from datetime import date, datetime, timedelta, timezone
 import urllib.error
 import urllib.request
+import zipfile
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from nacl.bindings import crypto_secretbox, crypto_secretbox_open
+from nacl.signing import SigningKey
 
 from quickreply.__main__ import handler, run, begin
 from quickreply.demo import Demo
-from quickreply import admin, chats, cloud, desktop, pair
+from quickreply import admin, chats, cloud, desktop, pair, updates
 from quickreply.matrix import Archive, Bridge, Chats, Matrix
 from quickreply.gmail import Gmail, body_text
 from quickreply.host import Host
@@ -988,6 +995,228 @@ class DesktopApp(unittest.TestCase):
         doors = admin.Doors(Settings())
         self.assertFalse(doors.is_app(""))
         self.assertFalse(doors.is_app("None"))
+
+
+def wrapped(kind, data):
+    return base64.b64encode(("untrusted comment: %s\n%s\n" % (kind, base64.b64encode(data).decode())).encode())
+
+
+class Signer:
+    """What signs a release, in the same format."""
+
+    def __init__(self):
+        self._key, self._id = SigningKey.generate(), os.urandom(8)
+        self.public = wrapped("minisign public key", b"Ed" + self._id + bytes(self._key.verify_key)).decode()
+
+    def __call__(self, data):
+        return wrapped("signature", b"ED" + self._id + self._key.sign(hashlib.blake2b(data).digest()).signature)
+
+
+class Updating(unittest.TestCase):
+    HERE = Path(__file__).resolve().parent
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.folder, self.sign, self.files, self.told = Path(folder.name), Signer(), {}, []
+        files = self.files
+
+        class Site(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                data = files.get(self.path[1:])
+                self.send_response(200 if data else 404)
+                self.send_header("Content-Length", str(len(data or b"")))
+                self.end_headers()
+                self.wfile.write(data or b"")
+        site, self.url = serve(Site)
+        self.addCleanup(site.shutdown)
+        for patch in (mock.patch.dict(os.environ, QR_UPDATE_SOURCE=self.url + "/"), mock.patch.object(updates, "PUBLIC_KEY", self.sign.public)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def package(self, version, change=lambda name, text: text, needs=None):
+        """This code as a release of another version."""
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            for path in sorted((self.HERE / "quickreply").rglob("*")):
+                name = path.relative_to(self.HERE).as_posix()
+                if path.is_file() and "__pycache__" not in name:
+                    z.writestr(name, self.altered(name, path.read_bytes(), version, change))
+            z.writestr("requirements.txt", needs or (self.HERE / "requirements.txt").read_text())
+        return out.getvalue()
+
+    def altered(self, name, data, version, change=lambda name, text: text):
+        if not name.endswith(".py"):
+            return data
+        text = data.decode()
+        if name == "quickreply/__init__.py":
+            text = re.sub(r'"[\d.]+"', '"%s"' % version, text)
+        text = re.sub(r'(?m)^PUBLIC_KEY = .*$', 'PUBLIC_KEY = "%s"' % self.sign.public, text)
+        return change(name, re.sub(r"(?m)^SETTLE = \d+", "SETTLE = 1", text)).encode()
+
+    def release(self, version, **how):
+        data = self.package(version, **how)
+        self.files.update({"latest.json": json.dumps({"version": version}).encode(), updates.PACKAGE: data, updates.PACKAGE + ".sig": self.sign(data)})
+
+    def host(self, how="app", version="1.0.0", mode=None):
+        settings = Settings(str(self.folder / "settings.env"), {"QR_KEY": KEY})
+        if mode:
+            settings.save({"QR_UPDATES": mode})
+        return Host(settings, desktop=how and "t" * 40, version=version, how=how, tell=lambda **what: self.told.append(what))
+
+    def test_each_choice_does_what_it_says(self):
+        self.files["latest.json"] = b'{"version": "1.2.0"}'
+        for mode, told in (("off", []), ("notify", ["found"]), ("auto", ["install"])):
+            self.told.clear()
+            host = self.host(mode=mode)
+            host.updates.step()
+            host.updates.step()
+            self.assertEqual([t["update"] for t in self.told], told, mode)
+            self.assertEqual(host.updates.state()["checked"] > 0, mode != "off")
+
+    def test_the_first_choice_is_to_be_told(self):
+        self.assertEqual(self.host().updates.mode, "notify")
+
+    def test_it_waits_until_the_watch_is_not_in_use(self):
+        self.files["latest.json"] = b'{"version": "1.2.0"}'
+        host = self.host(mode="auto")
+        host.phone_seen = time.time() - 30
+        host.updates.step()
+        self.assertEqual(self.told, [])
+        host.phone_seen = time.time() - 3600
+        host.updates.step()
+        self.assertEqual(self.told, [{"update": "install", "version": "1.2.0", "auto": True}])
+        host.updates.finished(later=True)
+        host.updates.step()
+        self.assertEqual((len(self.told), host.updates.problem), (1, ""))
+
+    def test_what_needs_a_password_is_never_started_by_itself(self):
+        self.files["latest.json"] = b'{"version": "1.2.0"}'
+        host = self.host("deb", mode="auto")
+        host.updates.step()
+        self.assertEqual([t["update"] for t in self.told], ["found"])
+        host.updates.install()
+        self.assertEqual(self.told[-1]["update"], "install")
+
+    def test_an_older_or_equal_version_is_no_update(self):
+        for version in ("1.0.0", "0.9.9", "0.10.0"):
+            self.files["latest.json"] = json.dumps({"version": version}).encode()
+            host = self.host(mode="auto")
+            host.updates.step()
+            self.assertEqual((self.told, host.updates.available), ([], False))
+            self.assertRaises(ValueError, host.updates.install)
+        self.assertTrue(updates.newer("0.10.0", "0.9.9"))
+
+    def test_an_app_that_cannot_replace_itself_says_so(self):
+        self.files["latest.json"] = b'{"version": "1.2.0"}'
+        host = self.host("")
+        self.assertEqual(host.updates.how, "self")  # On a server.
+        host.desktop, host.updates = "t" * 40, updates.Updates(mock.Mock(settings=host.settings, desktop="t" * 40), "1.0.0")
+        host.updates.check()
+        self.assertTrue(host.updates.state()["by_hand"])
+        self.assertRaises(ValueError, host.updates.install)
+
+    def test_only_what_this_project_signed_is_kept(self):
+        data = b"a new version"
+        updates.verify(data, self.sign(data))
+        for bad in (Signer()(data), self.sign(b"something else"), b"", b"bm90aGluZw=="):
+            self.assertRaises(ValueError, updates.verify, data, bad)
+        self.release("99.0.0")
+        self.files[updates.PACKAGE + ".sig"] = Signer()(self.files[updates.PACKAGE])
+        host = self.host("", mode="notify")
+        host.updates.check()
+        with mock.patch.object(updates, "restart") as restart:
+            host.updates._replace()
+        self.assertFalse(restart.called)
+        self.assertIn("isn't signed", host.updates.problem)
+        self.assertFalse((self.folder / "update").exists())
+
+    def test_a_version_that_needs_more_is_left_to_be_done_by_hand(self):
+        self.release("99.0.0", needs="PyNaCl==99\n")
+        host = self.host("", mode="auto")
+        host.updates.check()
+        with mock.patch.object(updates, "restart") as restart:
+            host.updates._replace()
+        self.assertFalse(restart.called)
+        self.assertTrue(host.updates.state()["by_hand"])
+        host.updates.step()
+        self.assertTrue(any(e["text"] == "Version 99.0.0 is out" for e in host.events()))
+
+    def test_no_internet_is_said_and_tried_again_later(self):
+        host = self.host(mode="auto")
+        host.updates.step()
+        self.assertIn("Couldn't reach GitHub", host.updates.state()["problem"])
+        self.assertLess(host.updates._next - time.time(), updates.HOUR + 1)
+
+    def run_server(self, version):
+        """The real server as its own program, as in Docker, claiming to be `version`."""
+        program = self.folder / "program"
+        for path in (self.HERE / "quickreply").rglob("*"):
+            name = path.relative_to(self.HERE).as_posix()
+            if path.is_file() and "__pycache__" not in name:
+                (program / name).parent.mkdir(parents=True, exist_ok=True)
+                (program / name).write_bytes(self.altered(name, path.read_bytes(), version))
+        shutil.copy(self.HERE / "requirements.txt", program)
+        ports = []
+        for _ in range(2):
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                ports.append(s.getsockname()[1])
+        env = dict(os.environ, QR_PORT=str(ports[0]), QR_ADMIN_PORT=str(ports[1]), QR_PASSWORD="only for this test", PYTHONDONTWRITEBYTECODE="1")
+        env.pop("QR_RUNNING", None)
+        log = open(self.folder / "log", "w+")
+        child = subprocess.Popen([sys.executable, "-m", "quickreply", str(self.folder / "data" / "settings.env")], cwd=program, env=env, stdout=log, stderr=log)
+        self.addCleanup(log.close)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.log = self.folder / "log"
+        return ports[1]
+
+    def ask(self, port, name, fields=None, cookie=""):
+        request = urllib.request.Request("http://127.0.0.1:%d/api/%s" % (port, name), json.dumps(fields or {}).encode(), {"X-Quick-Reply": "1", "Cookie": cookie})
+        with urllib.request.urlopen(request, timeout=10) as r:
+            return json.load(r), (r.headers["Set-Cookie"] or "").partition(";")[0]
+
+    def state(self, port, wanted=lambda s: True, seconds=30):
+        end = time.time() + seconds
+        while time.time() < end:
+            try:
+                cookie = self.ask(port, "login", {"password": "only for this test"})[1]
+                state = self.ask(port, "state", cookie=cookie)[0]
+                if wanted(state):
+                    return state, cookie
+            except OSError:
+                pass
+            time.sleep(0.2)
+        self.fail("Gave up waiting. " + self.log.read_text())
+
+    def kept(self):
+        return json.loads((self.folder / "data" / "update" / "installed.json").read_text())
+
+    @unittest.skipIf(os.name == "nt", "A server on Windows runs in Docker")
+    def test_a_server_replaces_itself_and_goes_back_from_a_broken_version(self):
+        (self.folder / "data").mkdir()
+        self.release("99.0.0")
+        port = self.run_server("1.0.0")
+        state, cookie = self.state(port)
+        self.assertEqual((state["version"], state["updates"]["how"]), ("1.0.0", "self"))
+        self.assertTrue(self.ask(port, "check_updates", cookie=cookie)[0]["updates"]["available"])
+        self.ask(port, "install_update", cookie=cookie)
+        state, cookie = self.state(port, lambda s: s["version"] == "99.0.0")
+        self.assertIn("Updated from version 1.0.0 to 99.0.0", [e["text"] for e in state["events"]])
+        with urllib.request.urlopen("http://127.0.0.1:%d/app.js" % port, timeout=5) as r:  # From inside the package.
+            self.assertIn(b"use strict", r.read(200))
+        self.state(port, lambda s: self.kept()["good"])
+
+        self.release("99.0.1", change=lambda name, text: text.replace("def main():", "def main():\n    raise RuntimeError('broken')") if name.endswith("__main__.py") else text)
+        self.ask(port, "check_updates", cookie=cookie)
+        self.ask(port, "install_update", cookie=cookie)
+        state, _ = self.state(port, lambda s: self.kept().get("bad") == "99.0.1")
+        self.assertEqual((state["version"], state["updates"]["available"]), ("99.0.0", False))
+        self.assertIn("Version 99.0.1 stopped: broken", self.log.read_text())
 
 
 class Pairing(unittest.TestCase):

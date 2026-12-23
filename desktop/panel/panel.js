@@ -76,12 +76,12 @@ function draw(now) {
     } }, 'Send a test')),
     told && el('p.told', { role: 'status' }, told),
     el('.toggles', null, toggle('login', now.mac ? 'Open at login' : 'Start when you sign in', now.prefs.login), toggle('awake', 'Keep this computer awake', now.prefs.awake), now.mac && toggle('dock', 'Show in the Dock', now.prefs.dock)),
-    el('footer', null, el('small', null, 'Version ' + now.version), el('button.link', { type: 'button', onclick: () => act('quit') }, 'Quit')),
+    el('footer', null, s && s.updates.available ? el('button.link.new', { type: 'button', onclick: () => act('updates') }, 'Update to ' + s.updates.latest) : el('small', null, 'Version ' + now.version), el('button.link', { type: 'button', onclick: () => act('quit') }, 'Quit')),
   ].filter(Boolean));
 }
 
 async function refresh() {
-  const now = await invoke('glance'), key = JSON.stringify([now.running, now.starting, now.error, now.prefs, now.state && rows(now.state)]);
+  const now = await invoke('glance'), key = JSON.stringify([now.running, now.starting, now.error, now.prefs, now.state && [rows(now.state), now.state.updates.latest]]);
   if (key !== drawn) { drawn = key; draw(now); }
 }
 // The app also calls refresh() when the server starts or stops.

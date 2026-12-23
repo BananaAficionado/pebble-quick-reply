@@ -15,6 +15,7 @@ from .secure import Channel
 from .service import Service
 from .stats import Stats
 from .suggest import Ollama
+from .updates import Updates
 
 PLACE_LASTS = 3 * 86400  # Better no weather than last week's city.
 DEFAULT_CANNED = "Sure thing!|I'll have to have a look|Yes|No|OK, thanks!|On my way|Can't talk now, I'll reply later|Call you soon"
@@ -78,7 +79,7 @@ def addresses():
 
 
 class Host:
-    def __init__(self, settings, desktop=None):
+    def __init__(self, settings, desktop=None, **app):
         self.settings = settings
         self.desktop = desktop  # What the desktop app proves itself with. None on a server.
         self.stats = Stats(settings.folder and os.path.join(settings.folder, "stats.json"))
@@ -91,6 +92,7 @@ class Host:
         self._lock = threading.Lock()
         self._models, self._models_at = [], 0
         self.trial = Trial()
+        self.updates = Updates(self, **app)
         self.service = None
         self.reload()
 

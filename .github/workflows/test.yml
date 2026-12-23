@@ -70,6 +70,46 @@ jobs:
           node tests/phone.js "$code"
       - if: failure()
         run: docker compose -f server/simple.yaml logs quick-reply
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - uses: actions/setup-node@v5
+        with: {node-version: "22"}
+      - run: pip install -q -r server/requirements.txt
+      - name: Sign this version with a key made just for this, and have an older container install it by itself
+        run: |
+          npx -y @tauri-apps/cli@2.11.5 signer generate --ci -p "" -w "$RUNNER_TEMP/test.key" > /dev/null
+          export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/test.key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" QR_TEST_PUBLIC_KEY="$(cat "$RUNNER_TEMP/test.key.pub")"
+          sed -i "s|^PUBLIC_KEY = .*|PUBLIC_KEY = \"$QR_TEST_PUBLIC_KEY\"|" server/quickreply/updates.py
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' server/quickreply/__init__.py)
+          mkdir site && python .github/release.py site http://unused/
+          sed -i 's/^__version__ = .*/__version__ = "0.0.1"/' server/quickreply/__init__.py
+          docker build -q -t ghcr.io/bananaaficionado/pebble-quick-reply:latest server
+          (cd site && python -m http.server 8099 > /dev/null 2>&1 &)
+          sed -i 's/QR_PASSWORD: ""/QR_PASSWORD: only for this test/; s/QR_ADDRESS: ""/QR_ADDRESS: 127.0.0.1/' server/simple.yaml
+          cat > more.yaml <<END
+          services:
+            quick-reply:
+              environment: {QR_UPDATES: auto, QR_UPDATE_SOURCE: "http://host.docker.internal:8099/"}
+              extra_hosts: ["host.docker.internal:host-gateway"]
+          END
+          up() { docker compose -f server/simple.yaml -f more.yaml up -d --wait "$@" quick-reply; }
+          ask() { curl -fsS -b jar -c jar -H 'X-Quick-Reply: 1' -d "$2" "http://127.0.0.1:8788/api/$1"; }
+          is() { ask login '{"password": "only for this test"}' > /dev/null && test "$(ask state '{}' | jq -r .version)" = "$1"; }
+          up
+          is 0.0.1
+          for _ in $(seq 40); do is "$version" 2> /dev/null && break; sleep 3; done
+          is "$version"
+          node tests/phone.js "$(ask pairing_code '{}' | jq -r .code)"
+          sleep 35  # Long enough for it to be sure that this one works.
+          up --force-recreate
+          is "$version"
+      - if: failure()
+        run: docker compose -f server/simple.yaml logs quick-reply
   truenas:
     runs-on: ubuntu-latest
     timeout-minutes: 15

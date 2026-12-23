@@ -62,7 +62,7 @@ and choose one. It can run on this PC for free, or come from Claude, ChatGPT, Ge
 
 | To | Do this |
 |---|---|
-| Update | Download the latest version and run it. Your settings are kept |
+| Update | It tells you when there's a new version. To have it install them by itself, or not check, see **[Update Quick Reply](updates.md)** |
 | Back up | Right-click the icon, choose **Show the Data Folder**, and copy it somewhere private. It holds your keys and passwords |
 | Pause it | Click the icon, then **Pause** |
 | Remove it | **Settings → Apps → Installed apps → Quick Reply → Uninstall** |

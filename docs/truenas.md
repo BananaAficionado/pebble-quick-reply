@@ -14,7 +14,8 @@ For TrueNAS 24.10 or later. You need the [Tailscale app](https://apps.truenas.co
 
 Already running the Ollama app? Delete the `ollama` part and its volume, and put that app's address in `OLLAMA_URLS`.
 
-**To update**, choose **Edit** and **Save**, or use **Update** when TrueNAS offers it. Your settings are kept.
+**To update**, open **Settings** on Quick Reply's page. It can install new versions by itself, tell you, or not check. See
+**[Update Quick Reply](updates.md)**.
 
 WhatsApp and Messenger aren't in this version. They need the [full setup](server.md#docker-from-a-terminal) from a shell.
 
