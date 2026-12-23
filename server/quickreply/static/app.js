@@ -1,21 +1,6 @@
 'use strict';
 
 // Everything shown is put in as text, never as HTML, so a name or an error can't become part of the page.
-const ICONS = {
-  overview: 'M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z',
-  phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2',
-  accounts: 'M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z',
-  suggestions: 'M12 3l1.900 5.100L19 10l-5.100 1.900L12 17l-1.900-5.100L5 10l5.100-1.900zM19 16l.8 2.200L22 19l-2.200.8L19 22l-.8-2.200L16 19l2.200-.8z',
-  activity: 'M3 12h4l3-8 4 16 3-8h4',
-  usage: 'M4 20h16M7 16v-5M12 16V5M17 16v-8',
-  settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
-  update: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6',
-  server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
-  mail: 'M3 5h18v14H3zM3 6l9 7 9-7',
-  calendar: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4',
-  weather: 'M7 18a4 4 0 1 1 .7-7.900A5.500 5.500 0 0 1 18 11.500a3.300 3.300 0 0 1-.5 6.500z',
-  out: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h9',
-};
 const VIEWS = [['overview', 'Overview'], ['phone', 'Phone'], ['accounts', 'Accounts'], ['suggestions', 'Suggestions'], ['usage', 'AI usage'], ['activity', 'Activity'], ['settings', 'Settings']];
 const KINDS = { yes_no: 'a yes or no question', choice: 'a choice', question: 'a question', forecast: 'a question about the weather', known: 'a question about your plans', check_in: 'a check-in', upset: 'someone upset', good_news: 'good news', thanks: 'thanks', bad_news: 'bad news', update: 'an update' };
 
@@ -33,20 +18,15 @@ function el(tag, props, ...children) {
     else if (k in node && k !== 'list') node[k] = v;
     else node.setAttribute(k, v);
   }
-  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  node.append(...children.flat(9).filter((c) => c !== null && c !== undefined && c !== false));
   return node;
 }
-function icon(name) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
-  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'i'); svg.setAttribute('aria-hidden', 'true');
-  path.setAttribute('d', ICONS[name]);
-  svg.append(path);
-  return svg;
-}
 const pill = (text, look) => el('span.pill' + (look ? '.' + look : ''), null, text);
-const card = (name, title, about, status, ...body) => el('section.card', null,
-  el('header', null, el('.badge', null, icon(name)), el('div', null, el('h2', null, title), about && el('p.dim.small', null, about)), status), ...body);
+// One part of a page: what it is on the left, and what to do on the right.
+const card = (title, about, status, ...body) => el('section', null,
+  el('header', null, el('h2', null, title), status, about && el('p.dim.small', null, about)), el('.body', null, ...body));
+// The same with its body below, for what needs the width.
+const wide = (...parts) => { const node = card(...parts); node.classList.add('wide'); return node; };
 
 function ago(t) {
   if (!t) return 'Never';
@@ -116,7 +96,7 @@ function field(label, props, hint) {
 function choose(label, options, picked, onpick) {
   const name = 'c' + Math.random().toString(36).slice(2);
   const inputs = options.map(([value]) => el('input', { type: 'radio', name, value, checked: value === picked, onchange: () => onpick(value) }));
-  const node = el('fieldset.choose', null, el('legend', null, label), options.map(([, text], i) => el('label', null, inputs[i], el('span', null, text))));
+  const node = el('fieldset.choose' + (options.some((o) => o[2]) ? '.long' : ''), null, el('legend', null, label), options.map(([, text, about], i) => el('label', null, inputs[i], el('span', null, text, about && el('small', null, about)))));
   onpick(picked);
   return { node, value: () => inputs.find((i) => i.checked).value };
 }
@@ -196,7 +176,7 @@ function chat(name, title, about) {
       : [el('.row', null, begin('messenger-lite-android')), el('details', null, el('summary.small', null, 'Password not working?'),
         el('p.small', null, 'Facebook sometimes refuses it. First look for a “Was this you?” message from Facebook, approve it, and try again. If it still won’t, a computer’s browser can do it in about five steps.'), begin('facebook'))]));
   panel.append(ways);
-  return card('accounts', title, about, accountStatus(a), a.connecting ? el('p', null, 'Connecting. This can take a minute, and this page will update.') : a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null,
+  return card(title, about, accountStatus(a), a.connecting ? el('p', null, 'Connecting. This can take a minute, and this page will update.') : a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null,
     !a.ready ? (state.desktop ? el('p', null, 'This needs the server version, which runs in Docker. ', out(GUIDE + 'server.md', 'See how'), '. This computer can be the server.')
       : el('p', null, 'On the server, run ', el('code', null, './quick-reply chats'), ' to add this.')) : a.on ? el('.row', null, action('Disconnect', 'danger', async () => { if (await sure('Disconnect ' + title + '?', 'Disconnect')) changed(await call('chat_remove', { name }), 'Disconnected.'); }, error)) : panel, error);
 }
@@ -260,7 +240,7 @@ function trial() {
       try { now = await call('test_step'); } catch (e) { return; }
     }
   };
-  return card('out', 'Send a test message', 'A made-up message, to try the watch. Your answer isn’t sent to anyone.', null,
+  return card('Send a test message', 'A made-up message, to try the watch. Your answer isn’t sent to anyone.', null,
     el('.row', null, action('Send a test', 'main', async () => { follow(await call('send_test'), ++round); }, error)), told, error);
 }
 
@@ -269,7 +249,7 @@ function opening() {
   const steps = (...items) => el('ol.steps', null, items.map((parts) => el('li', null, [parts].flat().map((p, i) => (i % 2 ? el('b', null, p) : p)))));
   const part = (title, list) => [el('h3', null, title), list];
   const more = (title, ...body) => el('details', null, el('summary', null, title), ...body);
-  return card('activity', 'Open it when a message arrives', 'A shortcut on your iPhone opens Quick Reply on the watch. It needs iOS 27, and takes about three minutes.', null,
+  return card('Open it when a message arrives', 'A shortcut on your iPhone opens Quick Reply on the watch. It needs iOS 27, and takes about three minutes.', null,
     el('p', null, 'When it’s done, it should look like this:'), el('img.phone', { src: '/shortcut.svg', alt: 'The finished shortcut. When I receive a notification from Messages, Messenger or WhatsApp. Launch Quick Reply on watch. Marker A is the arrow after the apps, B is the i at the bottom, and C is the play button.' }),
     part('Make the shortcut', steps(
       ['Install Quick Reply on the watch and open it once. Then open Apple’s ', 'Shortcuts', ' app on the iPhone.'],
@@ -310,7 +290,7 @@ function updatesCard() {
     try { state = await call('save_updates', { mode }); toast('Saved.'); } catch (e) { error.textContent = e.message; }
   });
   const status = u.installing ? pill('Installing', 'warn') : u.available ? pill(u.latest + ' is out', 'warn') : u.checked ? pill('Up to date', 'good') : null;
-  return card('update', 'Updates', 'You have version ' + state.version + (u.checked ? '. Checked ' + ago(u.checked).toLowerCase() : ''), status, pick.node, hint,
+  return card('Updates', 'You have version ' + state.version + (u.checked ? '. Checked ' + ago(u.checked).toLowerCase() : ''), status, pick.node, hint,
     u.installing ? el('p', null, 'Installing version ' + u.latest + '. ' + (state.desktop ? 'Quick Reply will close and open again.' : 'You’ll need to sign in again.')) : u.problem && !u.by_hand && el('p.error', null, u.problem + '.'), u.available && u.by_hand && el('p', null, byHand), error,
     !u.installing && el('.row', null, u.available && !u.by_hand && action('Install ' + u.latest, 'main', async () => { changed(await call('install_update'), 'Installing…'); returning(); }, error),
       action('Check now', '', async () => { const next = await call('check_updates'); changed(next, next.updates.available ? 'Version ' + next.updates.latest + ' is out.' : 'You have the latest version.'); }, error),
@@ -336,8 +316,6 @@ const pages = {
     const services = on.length ? (broken.length ? ['bad', broken.length + ' offline'] : ['good', on.length + ' connected']) : state.demo ? ['warn', 'Demo only'] : ['bad', 'None yet'];
     const model = aiStatus();
     const phone = paired() ? ['good', 'Seen ' + ago(state.phone_seen).toLowerCase()] : ['warn', state.phone_seen ? 'Not seen today' : 'Not seen yet'];
-    const stop = (name, title, [look, text], to) => el('a.stop', { href: '#' + to }, el('.badge' + (look ? '.' + look : ''), null, icon(name)), el('b', null, title), el('span.dim.small', null, text));
-    const link = (s) => el('.link' + (s[0] === 'good' ? '.live' : ''));
     const todo = [
       state.updates.available && ['Update to version ' + state.updates.latest, state.updates.installing ? 'Installing now.' : 'You have ' + state.version + '. Your settings are kept.', 'settings'],
       state.desktop && !state.found.tailscale && !state.address && ['Get Tailscale', 'It’s free, and lets your phone reach this computer when you’re out. Without it, Quick Reply works on your home Wi-Fi only.', 'phone'],
@@ -346,18 +324,18 @@ const pages = {
       model[0] === 'bad' && ['Get the AI model working', state.ai.problem ? state.ai.problem + '.' : 'Until then the watch offers dictation and your quick replies.', 'suggestions'],
       model[1] === 'Off' && !state.stats.periods['90'].total.n && ['Choose an AI model, if you want one', 'It suggests three replies to each message. Dictation and quick replies work without it.', 'suggestions'],
     ].filter(Boolean);
+    const link = (to, title, about, look) => el('li', null, el('a.go', { href: '#' + to }, el('span.grow', null, el('b', null, title), about && el('span.dim.small', null, about)), look));
+    const works = paired() && on.length && !broken.length;
     return [
-      head('Overview', 'How your messages get to the watch and back.'),
-      el('section.card', null, el('.path', null,
-        stop('phone', 'Phone and watch', phone, 'phone'), link(phone),
-        stop('server', state.desktop ? 'This computer' : 'This server', ['good', 'Up ' + lasting(state.uptime)], 'settings'), link(services),
-        stop('accounts', 'Accounts', services, 'accounts'), link(model),
-        stop('suggestions', 'AI model', model, 'suggestions'))),
-      todo.length ? card('overview', 'Next', null, null, el('ul.list', null, todo.map(([t, d, to]) => el('li', null,
-        el('.grow', null, el('b', null, t), el('p.dim.small', null, d)), el('span.end', null, action('Open', '', () => { location.hash = to; })))))) : null,
-      el('.stats', null, [['Replies sent', state.replies], ['Conversations', state.conversations], ['Calendars', state.calendars.length], ['Weather', state.place ? 'On' : 'Off']]
-        .map(([t, n]) => el('.card', null, el('span.dim.small', null, t), el('b', null, String(n))))),
-      card('activity', 'Lately', null, null, eventList(state.events.slice(0, 5))),
+      el('.hero', null, el('div', null, el('h1', null, works ? 'Your watch can reply' : on.length ? 'Something needs a look' : 'Reply from your wrist'),
+        el('p', null, works ? 'Messages reach the watch, and your answers go back.' : on.length ? 'The watch can’t show every message until it’s sorted out.' : 'Each message opens on the watch with replies to pick from. A few steps are left.')),
+        el('.watch', { 'aria-hidden': 'true' }, el('i'), el('img', { src: '/watch.png', alt: '' }))),
+      todo.length ? card('To do', null, null, el('ul.links', null, todo.map(([t, d, to]) => link(to, t, d)))) : null,
+      card('Connections', 'Everything a message passes through', null, el('ul.links', null, [
+        link('phone', 'Phone and watch', null, pill(phone[1], phone[0])), link('settings', state.desktop ? 'This computer' : 'This server', null, pill('Running for ' + lasting(state.uptime), 'good')),
+        link('accounts', 'Accounts', null, pill(services[1], services[0])), link('suggestions', 'AI model', null, pill(model[1], model[0]))])),
+      card('Lately', 'It never says who wrote, or what', null, eventList(state.events.slice(0, 5)),
+        el('p.dim.small', null, nf(state.replies) + (state.replies === 1 ? ' reply' : ' replies') + ' sent since it started. ' + nf(state.conversations) + ' conversations in view.')),
     ];
   },
 
@@ -388,43 +366,41 @@ const pages = {
     if (!reach) { by = ways.length ? ways[0][0] : ''; box.append(show()); }
     return [
       head('Phone', 'Links the Pebble app on your iPhone to this ' + (state.desktop ? 'computer.' : 'server.')),
-      state.desktop && !state.found.tailscale && !saved && card('server', 'Reach it from anywhere', 'Free, and your phone needs it to reach this computer away from home', pill('Recommended', 'warn'),
+      state.desktop && !state.found.tailscale && !saved && card('Reach it from anywhere', 'Free, and your phone needs it to reach this computer away from home', pill('Recommended', 'warn'),
         el('ol.steps', null, el('li', null, 'Install ', out('https://tailscale.com/download', 'Tailscale'), ' on this computer and sign in.'), el('li', null, 'Install Tailscale on your iPhone, with the same account, and leave it on.'), el('li', null, 'Come back here. A Tailscale choice appears below.')),
         el('p.dim.small', null, 'Can’t use Tailscale? ', out(GUIDE + 'cloudflare.md', 'Cloudflare works too'), '.')),
-      el('.two', null,
-        card('phone', 'Pair', null, paired() ? pill('Seen ' + ago(state.phone_seen).toLowerCase(), 'good') : pill('Not seen yet', 'warn'),
+      [card('Pair', null, paired() ? pill('Seen ' + ago(state.phone_seen).toLowerCase(), 'good') : pill('Not seen yet', 'warn'),
           el('ol.steps', null, el('li', null, 'Show the pairing code and get it onto your iPhone.'), el('li', null, 'In the Pebble app, open Quick Reply’s settings.'), el('li', null, 'Paste the code and tap Pair.')),
           reach && reach.node, box, error),
-        card('settings', 'Lost a phone?', 'Make a new code to lock it out. You’ll need to pair again.', null,
+        card('Lost a phone?', 'Make a new code to lock it out. You’ll need to pair again.', null,
           el('.row', null, action('Make a new code…', '', async () => {
             if (!state.desktop) { renew.hidden = false; pass.input.focus(); } else if (await sure('Make a new pairing code? Every paired phone is locked out until you pair it again.', 'Make a new code')) await renewed();
-          }, error)), renew)),
+          }, error)), renew)],
       trial(),
       opening(),
     ];
   },
 
   accounts() {
-    const account = (name, title, about, ic, where, secret, help) => {
+    const account = (name, title, about, where, secret, help) => {
       const a = state.accounts[name], error = problem();
       const w = field(where[0], { value: a.where, placeholder: where[1], type: where[2], autocapitalize: 'off' });
       const s = field(secret, { type: 'password', autocomplete: 'new-password', placeholder: a.saved ? 'Saved. Leave empty to keep it' : '' });
-      return card(ic, title, about, accountStatus(a), a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null, w.node, s.node, error,
+      return card(title, about, accountStatus(a), a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null, w.node, s.node, error,
         el('.row', null, action(a.saved ? 'Test and save' : 'Test and connect', 'main', async () => changed(await call('save_account', { name, where: w.input.value, secret: s.input.value }), 'Saved.'), error),
           a.saved && action('Disconnect', 'danger', async () => { if (await sure('Disconnect ' + title + '? Its saved password is deleted.', 'Disconnect')) changed(await call('remove_account', { name }), 'Disconnected.'); }, error)), help);
     };
     return [
       head('Accounts', 'Where messages come from. Nothing is saved until it has connected.'),
-      el('.two', null,
-        account('imessage', 'iMessage', 'Through BlueBubbles, on a Mac that stays on', 'accounts', ['BlueBubbles address', state.desktop ? 'http://127.0.0.1:1234' : 'http://100.x.y.z:1234', 'text'], 'BlueBubbles password',
+      [account('imessage', 'iMessage', 'Through BlueBubbles, on a Mac that stays on', ['BlueBubbles address', state.desktop ? 'http://127.0.0.1:1234' : 'http://100.x.y.z:1234', 'text'], 'BlueBubbles password',
           [el('p.dim.small', null, state.desktop ? ['If BlueBubbles is on this Mac, use http://127.0.0.1:1234. For another Mac, use its Tailscale address. ', out(GUIDE + 'imessage.md', 'How to set up BlueBubbles')] : 'Use the Mac’s Tailscale address, so the password never crosses a network unprotected.'),
             state.accounts.imessage.on && el('label.check', null, el('input', { type: 'checkbox', checked: state.accounts.imessage.filtered,
               onchange: async (e) => { try { changed(await call('show_filtered', { on: e.target.checked }), 'Saved.'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message); } } }),
               el('span', null, 'Show chats that Messages filters', el('div.dim.small', null, 'Such as verification codes, deliveries and unknown senders. They stay in Messages either way.')))]),
-        account('gmail', 'Gmail', 'Your primary inbox', 'mail', ['Gmail address', 'you@gmail.com', 'email'], 'App password',
-          el('p.dim.small', null, 'Not your Google password. Turn on 2-step verification, then make one at myaccount.google.com/apppasswords.'))),
-      el('.two', null, chat('whatsapp', 'WhatsApp', 'As a linked device, like WhatsApp Web'), chat('messenger', 'Messenger', 'As one more place you’re signed in')),
-      card('suggestions', 'Demo conversations', 'Made-up people, to try the watch app safely', state.demo ? pill('On', 'warn') : pill('Off'),
+        account('gmail', 'Gmail', 'Your primary inbox', ['Gmail address', 'you@gmail.com', 'email'], 'App password',
+          el('p.dim.small', null, 'Not your Google password. Turn on 2-step verification, then make one at myaccount.google.com/apppasswords.'))],
+      [chat('whatsapp', 'WhatsApp', 'As a linked device, like WhatsApp Web'), chat('messenger', 'Messenger', 'As one more place you’re signed in')],
+      card('Demo conversations', 'Made-up people, to try the watch app safely', state.demo ? pill('On', 'warn') : pill('Off'),
         el('.row', null, action(state.demo ? 'Turn off' : 'Turn on', '', async () => changed(await call('demo', { on: !state.demo }), state.demo ? 'Demo off.' : 'Demo on.')),
           state.demo && action('Send a demo message', '', async () => changed(await call('demo_message'), 'A new demo message has arrived.')))),
     ];
@@ -453,22 +429,21 @@ const pages = {
     return [
       head('Suggestions', 'The three replies offered for each message.'),
       aiCard(),
-      card('suggestions', 'Try it', cloudAi() ? 'Goes to ' + cloudAi().company + ', as a real message would. No one else gets it.' : 'Only tries the suggestions. No message is sent.', null, say.node, e1, el('.row', null, go), result),
-      el('.two', null,
-        card('calendar', 'Calendars', 'Used only when a message is about a day or time', pill(state.calendars.length ? state.calendars.length + ' added' : 'None', state.calendars.length ? 'good' : ''),
+      card('Try it', cloudAi() ? 'Goes to ' + cloudAi().company + ', as a real message would. No one else gets it.' : 'Only tries the suggestions. No message is sent.', null, say.node, e1, el('.row', null, go), result),
+      [card('Calendars', 'Used only when a message is about a day or time', pill(state.calendars.length ? state.calendars.length + ' added' : 'None', state.calendars.length ? 'good' : ''),
             el('ul.list', null, state.calendars.map((name, index) => el('li', null, el('.grow', null, name), el('span.end', null, action('Remove', 'danger', async () => changed(await call('remove_calendar', { index }), 'Removed.'), e3))))),
             cal.node, el('p.dim.small', null, 'Google: Settings, your calendar, Integrate calendar, Secret address in iCal format. Outlook: Settings, Shared calendars, Publish a calendar. iPhone: in Calendar, tap Calendars, the ⓘ beside an iCloud calendar, Public Calendar, Share Link. Replies only ever say busy or free.'), e3,
             el('.row', null, action('Add calendar', 'main', async () => changed(await call('add_calendar', { url: cal.input.value }), 'Added.'), e3))),
-          card('weather', 'Weather', 'From Open-Meteo, which gets your position to about 10 km', state.weather === 'auto' && !state.phone_place ? pill('Waiting') : state.weather === 'off' ? pill('Off') : pill('On', 'good'),
-            where.node, place.node, about, e4, el('.row', null, action('Save', 'main', async () => changed(await call('save_weather', { mode: where.value(), place: place.input.value }), 'Saved.'), e4)))),
+          card('Weather', 'From Open-Meteo, which gets your position to about 10 km', state.weather === 'auto' && !state.phone_place ? pill('Waiting') : state.weather === 'off' ? pill('Off') : pill('On', 'good'),
+            where.node, place.node, about, e4, el('.row', null, action('Save', 'main', async () => changed(await call('save_weather', { mode: where.value(), place: place.input.value }), 'Saved.'), e4)))],
       state.demo && !state.calendars.length && state.weather === 'off' && el('p.dim.small', null, 'The demo uses a made-up calendar and forecast until you add your own.'),
-      card('accounts', 'Quick replies', 'Always offered on the watch, below the suggestions', null, canned.node, e5,
+      card('Quick replies', 'Always offered on the watch, below the suggestions', null, canned.node, e5,
         el('.row', null, action('Save', 'main', async () => changed(await call('save_canned', { canned: canned.input.value.split('\n') }), 'Saved.'), e5))),
     ];
   },
 
   activity() {
-    return [head('Activity', 'Since the server last started. It never says who wrote, or what.'), el('section.card', null, eventList(state.events))];
+    return [head('Activity', 'Since the server last started. It never says who wrote, or what.'), el('section.wide', null, eventList(state.events))];
   },
 
   usage() {
@@ -476,11 +451,11 @@ const pages = {
     const box = el('div'), models = el('div'), plan = el('div'), e1 = problem(), e2 = problem();
     const per = (m) => (m.n ? (m.in + m.out) / (m.n + m.failed) : 0);
     const range = (least, most, say) => (least === null ? '' : least === most ? '' : say(least) + ' to ' + say(most));
-    const tile = (title, value, about) => el('.card', null, el('span.dim.small', null, title), el('b', null, value), el('span.dim.small', null, about || '\u00a0'));
+    const tile = (title, value, about) => el('div', null, el('dt.small', null, title), el('dd', null, value), el('dd.dim.small', null, about));
     const pick = choose('Over', [['1', 'Today'], ['7', '7 days'], ['30', '30 days'], ['90', '90 days']], usagePeriod, (days) => {
       usagePeriod = days;
       const { total: t, models: list } = periods[days];
-      box.replaceChildren(el('.stats', null,
+      box.replaceChildren(el('dl.stats', null,
         tile('Messages answered', nf(t.n), t.failed ? nf(t.failed) + ' got no suggestions' : ''),
         tile('Average time', t.n ? secs(t.ms / t.n) : '–', range(t.ms_min, t.ms_max, secs)),
         tile('Tokens per message', t.n ? nf(per(t)) : '–', range(t.tokens_min, t.tokens_max, nf)),
@@ -508,15 +483,14 @@ const pages = {
     return [
       head('AI usage', 'How quick the model is, and what it uses. Only numbers are kept, for 90 days: never a message, a reply or a name.'),
       pick.node, box,
-      card('usage', 'Tokens each day', 'The last 30 days', null, bars(daily)),
-      card('suggestions', 'By model', null, null, models),
-      cloud ? el('.two', null,
-        card('server', 'Your ' + cloud.title + ' plan', 'How much is used, and how much of that is Quick Reply', null, plan,
+      wide('Tokens each day', 'The last 30 days', null, bars(daily)),
+      wide('By model', null, null, models),
+      cloud ? [card('Your ' + cloud.title + ' plan', 'How much is used, and how much of that is Quick Reply', null, plan,
           !(ai.usage && cloud.plan) && el('p.small', null, WHERE[ai.kind]), cloud.plan === 'admin' && !ai.usage && admin.node, e2, cloud.plan && el('.row', null, savePlan(!ai.usage))),
-        card('settings', 'Monthly limit', 'Quick Reply stops asking ' + cloud.title + ' once it gets here', null,
+        card('Monthly limit', 'Quick Reply stops asking ' + cloud.title + ' once it gets here', null,
           ai.limit ? [meter(100 * (ai.month.in + ai.month.out) / ai.limit), el('p.small', null, nf(ai.month.in + ai.month.out) + ' of ' + nf(ai.limit) + ' tokens this month (' + (100 * (ai.month.in + ai.month.out) / ai.limit).toFixed(1) + '%)')] : el('p.small', null, nf(ai.month.in + ai.month.out) + ' tokens so far this month.'),
           limit.node, el('p.dim.small', null, 'Months are counted in UTC. Dictation and quick replies carry on.'), e1,
-          el('.row', null, action('Save', 'main', async () => changed(await call('save_limit', { tokens: limit.input.value }), 'Saved.'), e1)))) : null,
+          el('.row', null, action('Save', 'main', async () => changed(await call('save_limit', { tokens: limit.input.value }), 'Saved.'), e1)))] : null,
       el('.row', null, action('Clear these figures', 'danger', async () => { if (await sure('Clear all the figures on this page? They can’t be brought back.', 'Clear')) changed(await call('clear_stats'), 'Cleared.'); })),
     ];
   },
@@ -530,16 +504,15 @@ const pages = {
     const next = field('New password', { type: 'password', autocomplete: 'new-password' }, 'at least 10 characters');
     return [
       head('Settings', 'Changes take effect straight away.'),
-      el('.two', null,
-        card('server', state.desktop ? 'This computer' : 'Server', 'Version ' + state.version, pill('Running', 'good'), address.node, !state.desktop && zone.node, e1,
+      [card(state.desktop ? 'This computer' : 'Server', 'Version ' + state.version, pill('Running', 'good'), address.node, !state.desktop && zone.node, e1,
           el('.row', null, action('Save', 'main', async () => changed(await call('save_basics', { address: address.input.value, timezone: zone.input.value }), 'Saved.'), e1)),
           el('p.dim.small', null, state.desktop ? ['Leave this empty unless you use ', out(GUIDE + 'cloudflare.md', 'Cloudflare'), '. The computer’s own addresses are found by themselves. After changing it, pair again.'] : 'Changing the address changes the pairing code, so pair again afterwards.')),
-        !state.desktop && card('settings', 'This page’s password', 'Signs out everywhere when it changes', null, old.node, next.node, e2,
-          el('.row', null, action('Change password', 'main', async () => { await call('change_password', { old: old.input.value, new: next.input.value }); toast('Changed. Sign in again.'); gate(true); }, e2)))),
+        !state.desktop && card('This page’s password', 'Signs out everywhere when it changes', null, old.node, next.node, e2,
+          el('.row', null, action('Change password', 'main', async () => { await call('change_password', { old: old.input.value, new: next.input.value }); toast('Changed. Sign in again.'); gate(true); }, e2)))],
       updatesCard(),
-      state.desktop ? card('activity', 'Backing up', null, null,
+      state.desktop ? card('Backing up', null, null,
         el('p', null, 'Everything you’ve set is in one folder. To see it, choose ', el('b', null, 'Show the Data Folder'), ' from the menu of Quick Reply’s icon (right-click it). It holds your keys and passwords, so keep any copy private. Messages are never stored.'))
-      : card('activity', 'Moving and backing up', null, null,
+      : card('Moving and backing up', null, null,
         el('p', null, 'All settings are in the ', el('code', null, 'data'), ' folder beside the server. Copy the whole folder to move it to another computer, then run ', el('code', null, './quick-reply setup NEW_ADDRESS'), '. In TrueNAS or another app manager, move the app’s data storage instead. Messages are never stored.')),
     ];
   },
@@ -557,7 +530,8 @@ const AI_HELP = {
 };
 function aiCard() {
   const panel = el('div'), error = problem(), ai = state.ai, pull = state.pull;
-  const options = [['off', 'Off'], ['ollama', state.desktop ? 'This computer' : 'Your own'], ...Object.entries(ai.providers).map(([k, p]) => [k, k === 'custom' ? 'Other' : p.title])];
+  const ABOUT = { claude: 'Anthropic. Pay for use', openai: 'OpenAI. Pay for use', gemini: 'Google. Has a free tier', openrouter: 'Many companies’ models', cloudflare: 'Some free use each day', custom: 'Any that speaks OpenAI’s API' };
+  const options = [['off', 'None', 'Dictation and quick replies'], ['ollama', state.desktop ? 'This computer' : 'Your own server', 'Ollama. Free and private'], ...Object.entries(ai.providers).map(([k, p]) => [k, p.title, ABOUT[k]])];
   const off = () => [el('p', null, 'No suggestions. Dictation and your quick replies still work.'), error,
     ai.kind !== 'off' && el('.row', null, action('Turn suggestions off', 'main', async () => changed(await call('ai_off'), 'Off.'), error))];
   const local = () => {
@@ -600,7 +574,7 @@ function aiCard() {
     panel.replaceChildren(...(kind === 'off' ? off() : kind === 'ollama' ? local() : remote(kind)).filter(Boolean));
   });
   const [look, text] = aiStatus();
-  return card('suggestions', 'AI model', 'Optional. Reads each message and offers three replies', pill(text, look), pick.node, panel);
+  return card('AI model', 'Optional. Reads each message and offers three replies', pill(text, look), pick.node, panel);
 }
 function meter(percent) {
   const b = bar(Math.min(100, percent));
@@ -660,11 +634,13 @@ async function copy(text) {
 }
 
 function draw() {
-  const nav = VIEWS.map(([id, name]) => { const a = el('a', { href: '#' + id }, icon(id), name); if (id === view) a.setAttribute('aria-current', 'page'); return a; });
+  const nav = VIEWS.map(([id, name]) => { const a = el('a', { href: '#' + id }, name); if (id === view) a.setAttribute('aria-current', 'page'); return a; });
   app.replaceChildren(el('.shell', null,
-    el('aside.side', null, el('.brand', null, el('img', { src: '/icon.svg', alt: '' }), 'Quick Reply'), el('nav', { 'aria-label': 'Main' }, nav),
-      !state.desktop && el('button.out', { type: 'button', onclick: async () => { await call('logout').catch(() => {}); gate(true); } }, icon('out'), 'Sign out'), el('span.version' + (state.desktop ? '.low' : '') + '.dim.small', null, 'Version ' + state.version)),
+    el('aside.side', null, el('.brand', null, 'Quick Reply'), el('nav', { 'aria-label': 'Main' }, nav),
+      !state.desktop && el('button.out', { type: 'button', onclick: async () => { await call('logout').catch(() => {}); gate(true); } }, 'Sign out'), el('span.version.small', null, 'Version ' + state.version)),
     el('main', null, pages[view]().filter(Boolean))));
+  const list = app.querySelector('nav'), here = list.querySelector('[aria-current]');
+  if (here) list.scrollLeft = here.offsetLeft - (list.clientWidth - here.offsetWidth) / 2;
 }
 
 const filling = () => document.activeElement?.matches('input, textarea') || !!app.querySelector('.qr, .code.big') || [...app.querySelectorAll('input[type=password], textarea')].some((i) => i.value);

@@ -4,32 +4,33 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Quick Reply</title>
 <style>
-  :root { color-scheme: light dark; --page: #f2f2f7; --card: #fff; --dim: #6b6b70; --line: #8884; --blue: #0055aa; --good: #1c7a34; --bad: #b3001b; font: 17px/1.4 -apple-system, system-ui, sans-serif; }
-  @media (prefers-color-scheme: dark) { :root { --page: #000; --card: #1c1c1e; --dim: #a0a0a6; --good: #4cd070; --bad: #ff6b6b; } }
-  body { margin: 0 auto; padding: 24px 16px 40px; max-width: 520px; background: var(--page); }
-  h1 { margin: 0 4px 2px; font-size: 30px; }
-  h2 { margin: 0 0 8px; font-size: 18px; }
-  section { margin-top: 16px; padding: 16px; background: var(--card); border-radius: 14px; }
-  p, ol { margin: 0 0 12px; } h1 + p { margin: 0 4px; color: var(--dim); }
-  h3 { margin: 18px 0 8px; font-size: 16px; } summary { padding: 8px 0; font-weight: 600; } details { margin-top: 8px; } ul { margin: 0; padding-left: 22px; }
-  ol { padding-left: 22px; } li { margin-bottom: 6px; }
+  :root { color-scheme: light dark; --page: #fff; --text: #16191d; --dim: #5c6370; --line: #dcdfe3; --edge: #868d98; --field: #0055aa; --blue: #0055aa; --on-blue: #fff; --good: #12733a; --bad: #b3261e; font: 17px/1.45 -apple-system, system-ui, sans-serif; }
+  @media (prefers-color-scheme: dark) { :root { --page: #15171a; --text: #eceef1; --dim: #a0a7b2; --line: #2d3137; --edge: #6b7380; --field: #003d7a; --blue: #7ab8f5; --on-blue: #06203a; --good: #6cd193; --bad: #ff9a92; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding-bottom: 32px; color: var(--text); background: var(--page); }
+  header { padding: 24px 20px; color: #fff; background: var(--field); }
+  header > *, section { max-width: 520px; margin: 0 auto; } h1 { margin: 0 auto; font-size: 28px; line-height: 1.15; letter-spacing: -.015em; } header p { margin-top: 4px; font-size: 17px; }
+  section { margin: 0 auto; padding: 24px 0; width: calc(100% - 40px); } section + section { border-top: 1px solid var(--line); }
+  h2 { margin: 0 0 8px; font-size: 20px; line-height: 1.25; } h3 { margin: 24px 0 8px; font-size: 17px; }
+  p, ol { margin: 0 0 12px; } ol, ul { padding-left: 24px; } ul { margin: 0; } li { margin-bottom: 8px; } ol > li::marker { font-weight: 700; color: var(--blue); }
+  section > :last-child { margin-bottom: 0; } .dim { color: var(--dim); font-size: 15px; } a { color: var(--blue); } code { font-size: 15px; }
   label { display: block; margin-bottom: 6px; font-weight: 600; }
-  input { width: 100%; box-sizing: border-box; padding: 12px; font: inherit; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 10px; }
-  button { margin-top: 12px; width: 100%; padding: 14px; font: inherit; font-weight: 600; color: #fff; background: var(--blue); border: 0; border-radius: 10px; }
-  button:disabled { opacity: .5; }
-  .button { display: block; margin: 4px 0 12px; padding: 14px; text-align: center; text-decoration: none; font-weight: 600; color: #fff; background: var(--blue); border-radius: 10px; }
-  code { font-size: 15px; } .dim { color: var(--dim); font-size: 15px; } section > :last-child { margin-bottom: 0; }
-  #status { margin: 12px 0 0; } #tested { margin: 12px 0 0; } #status:empty, #paired:empty, #tested:empty { display: none; }
-  input[type=checkbox] { width: 22px; height: 22px; margin: 0 8px 0 0; vertical-align: -5px; }
-  #accents { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
-  #accents button { width: 44px; height: 44px; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 50%; }
-  #accents button[aria-checked=true] { outline: 3px solid var(--dim); outline-offset: 2px; }
+  input { width: 100%; padding: 12px; font: inherit; color: inherit; background: var(--page); border: 1px solid var(--edge); border-radius: 6px; }
+  input[type=checkbox] { width: 22px; height: 22px; margin: 0 8px 0 0; vertical-align: -5px; accent-color: var(--blue); }
+  button, .button { display: block; width: 100%; margin: 12px 0 0; padding: 13px; font: inherit; font-weight: 600; text-align: center; text-decoration: none; color: var(--on-blue); background: var(--blue); border: 0; border-radius: 6px; }
+  button:disabled { opacity: .45; } .button { margin: 4px 0 12px; } :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  summary { padding: 10px 0; font-weight: 600; } details { margin-top: 8px; }
+  #status, #tested { margin: 12px 0 0; } #status:empty, #paired:empty, #tested:empty { display: none; }
+  #accents { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; }
+  #accents button { width: 44px; height: 44px; margin: 0; padding: 0; border: 1px solid var(--edge); border-radius: 50%; }
+  #accents button[aria-checked=true] { outline: 3px solid var(--text); outline-offset: 2px; }
   .phone svg { display: block; width: 100%; max-width: 393px; margin: 0 auto 12px; }
   .good { color: var(--good); } .bad { color: var(--bad); }
 </style>
-<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAMAAADVRocKAAAACXBIWXMAAAAAAAAAAQCEeRdzAAADAFBMVEUAAAAAAP8AUa8AVKsAVaoAVaoAVqoFWasUYrAgarUvdLk6e71Af8BPisRWj8ddk8lqnM5+qdSNs9mhwOCvyuS3z+e90+nA1erG2ezN3u7Y5fLp8Pjy9/v7/P7///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8A/wC/a8Q6AAABAHRSTlP///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AU/cHJQAAAt9JREFUeJzdmtmiojAMhstScObo4ah38/7PNpcqggtQ2kFxJ6XpxsXkTpT/I2maNthAkA+Lg88rOtYM5N4/ppxY6RNKBJMDqJX2zQL65sYLwIn8TemJiF+uOjT6INwBXfCdGr0PxQ1glzqQBTcnegB1rt9ZWj0BXqwP+hXgdHyfdg1S7E+/J3gMUW+xRweuLkzggUcHLqnq2QM+QYjcF4k3Sz3rEz7FPPh/AWGcJlEYKgQ4b+uqNgCEsznKu7B7jgUrz7IVUSZCswQjf1f5qfPBjmgUkP5EGvqdJav8rAGYLbWnR7TcggQQQDOD6RdkLRQlCBBmmvHpLco2wEhDgJnO+L5Ykp5QgHAuUxDF9yhhgQNQWeq2+XkcECfDGQeIyQLU7CSp/rTUBnAsWpU+tPwCADiFigNiewyoQYMM3MlzYPxQt+IAbDdSL7UBQzsVTP0jiWEAZfkI/1/g6z+WALE/IB7CHNDuKht9JaDemYcfAziU6tllBbA3BeCLeg4RSdaeB5lEK89p2q21UWnxGgAzyPPoUSrGZ60pgPyiyGKHA/BhTYxXuHKN21UAABIuY8yCgwO0YNgWEWLJBOYMIFan4M2/qXrRB34AASR3U9n+9mnAnAQAVSPpzaNlMa7PgGeD4n3MJALB+L6LQHwIcJrBo6CyGqpaEIDv16rODLI2hxIZTMlmp9+AEAE3UXCpOG90W6jLzhi8LqlF1eZbbxx0m0DSbGdf+DdJrJCWKmk15cdjukZoc84ao0acDOdloZhn2oB3E/nRQB8PMN3hYQFsqyylVgDzHSQOgOnPbAClxb4FAzBKTzzAMD3RAN8NiHF6IgHWDY4CYJGeKIBNeqIAe2t5ImLZJsiRsQmaQOHzBb/oAMxnjNgkfbLHYZ7on0B/Ltz/LPVFuJZJjyHqd+g9wIcLonoBdN64RnwcGnDuxODYg2MCdHDDYZgkR08uXzg4vzF2eOa6Y7diiMES/g/0eOoSvXmFugAAAABJRU5ErkJggg==" width="56" height="56" alt="">
-<h1>Quick Reply</h1>
-<p>Answer iPhone messages from your watch.</p>
+<header>
+  <h1>Quick Reply</h1>
+  <p>Answer iPhone messages from your watch.</p>
+</header>
 <section id="setup" hidden>
   <h2>Setup needed</h2>
   <p>iPhones don’t let watches answer messages, so Quick Reply needs its free app on your own computer. Allow about 30 minutes.</p>

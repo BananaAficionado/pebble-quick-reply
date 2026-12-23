@@ -6,13 +6,15 @@ The code is after the # in the address, which a browser keeps to itself: it's ne
 import base64
 import hashlib
 
-STYLE = """:root { color-scheme: light dark; --page: #f2f2f7; --card: #fff; --dim: #6b6b70; font: 17px/1.45 -apple-system, system-ui, sans-serif; }
-@media (prefers-color-scheme: dark) { :root { --page: #000; --card: #1c1c1e; --dim: #a0a0a6; } }
-body { margin: 0 auto; padding: 32px 16px; max-width: 480px; background: var(--page); }
-main { padding: 22px; background: var(--card); border-radius: 18px; }
-h1 { margin: 0 0 6px; font-size: 26px; } p { margin: 0 0 16px; color: var(--dim); }
-button { width: 100%; padding: 15px; font: inherit; font-weight: 600; color: #fff; background: #0055aa; border: 0; border-radius: 12px; }
-button:disabled { opacity: .5; } ol { margin: 20px 0 0; padding-left: 22px; } li { margin-bottom: 8px; }"""
+STYLE = """:root { color-scheme: light dark; --page: #fff; --text: #16191d; --dim: #5c6370; --field: #0055aa; --blue: #0055aa; --on-blue: #fff; font: 17px/1.45 -apple-system, system-ui, sans-serif; }
+@media (prefers-color-scheme: dark) { :root { --page: #15171a; --text: #eceef1; --dim: #a0a7b2; --field: #003d7a; --blue: #7ab8f5; --on-blue: #06203a; } }
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--text); background: var(--page); }
+header { padding: 40px 20px 28px; color: #fff; background: var(--field); } h1, main, header p { max-width: 480px; margin: 0 auto; }
+h1 { font-size: 30px; line-height: 1.15; letter-spacing: -.015em; } header p { margin-top: 8px; } main { padding: 24px 20px; }
+button { width: 100%; padding: 15px; font: inherit; font-weight: 600; color: var(--on-blue); background: var(--blue); border: 0; border-radius: 6px; }
+button:disabled { opacity: .45; } :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+ol { margin: 28px 0 0; padding-left: 24px; } li { margin-bottom: 10px; padding-left: 4px; } li::marker { font-weight: 700; color: var(--blue); }"""
 
 SCRIPT = """var key = location.hash.slice(1), button = document.querySelector('button'), told = document.querySelector('#told');
 history.replaceState(null, '', location.pathname);
@@ -39,9 +41,11 @@ PAGE = ("""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pair Quick Reply</title>
 <style>%s</style>
-<main>
+<header>
 <h1>Pair Quick Reply</h1>
 <p id="told">This phone can reach your computer. Copy the code, then paste it in the Pebble app.</p>
+</header>
+<main>
 <button disabled>Copy the pairing code</button>
 <ol>
 <li>Open the <b>Pebble</b> app and find <b>Quick Reply</b> among your apps.</li>

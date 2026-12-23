@@ -28,7 +28,8 @@ from .matrix import CONNECTING, Bridge, Refused
 from .model import Message, Offline, Uncertain
 
 FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.css": ("app.css", "text/css; charset=utf-8"),
-         "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml"), "/shortcut.svg": ("shortcut.svg", "image/svg+xml")}
+         "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml"), "/shortcut.svg": ("shortcut.svg", "image/svg+xml"),
+         "/watch.png": ("watch.png", "image/png")}
 SESSION_SECONDS = 12 * 3600
 TRIES, LOCKED_SECONDS = 5, 30
 

@@ -34,7 +34,7 @@ What Quick Reply does to limit that:
 [Ollama](https://ollama.com) runs models for free.
 
 1. Install [Ollama](https://ollama.com/download) and open it once. The Docker version of the server already includes it.
-2. In Quick Reply, open **Suggestions**, choose **This computer** (or **Your own**) and press **Save and use**.
+2. In Quick Reply, open **Suggestions**, choose **This computer** (or **Your own server**) and press **Save and use**.
 3. Press **Download**. It fetches `qwen3:1.7b`, about 1.4 GB.
 4. Under **Try it**, type a message and see what it suggests.
 
@@ -85,7 +85,7 @@ day with the model chosen here. On Cloudflare's free plan it stops there, and ne
 
 ## Another server
 
-Choose **Other** for anything that speaks OpenAI's chat API, and enter its address up to `/v1`:
+Choose **Another server** for anything that speaks OpenAI's chat API, and enter its address up to `/v1`:
 
 | | Address |
 |---|---|
