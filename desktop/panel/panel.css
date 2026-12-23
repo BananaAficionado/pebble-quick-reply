@@ -8,6 +8,7 @@
   :root { --page: #141c25; --card: #1c2733; --line: #2c3947; --text: #e8eef4; --dim: #9aa8b6; --blue: #59a9f2; --soft: #173350; --on-blue: #06182a; --good: #5bd188; --bad: #ff8a8a; --warn: #f0be60; }
 }
 * { box-sizing: border-box; }
+html { background: transparent; }
 html, body { margin: 0; height: 100%; color: var(--text); cursor: default; user-select: none; -webkit-user-select: none; }
 button { font: inherit; color: inherit; }
 small { display: block; font-size: 12.5px; color: var(--dim); } small.good { color: var(--good); } small.bad { color: var(--bad); } small.warn { color: var(--warn); }

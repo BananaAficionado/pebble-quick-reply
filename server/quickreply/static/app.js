@@ -446,7 +446,7 @@ const pages = {
       usagePeriod = days;
       const { total: t, models: list } = periods[days];
       box.replaceChildren(el('.stats', null,
-        tile('Messages answered', nf(t.n), t.failed ? nf(t.failed) + ' without a reply' : ''),
+        tile('Messages answered', nf(t.n), t.failed ? nf(t.failed) + ' got no suggestions' : ''),
         tile('Average time', t.n ? secs(t.ms / t.n) : '–', range(t.ms_min, t.ms_max, secs)),
         tile('Tokens per message', t.n ? nf(per(t)) : '–', range(t.tokens_min, t.tokens_max, nf)),
         tile('Tokens in all', nf(t.in + t.out), t.in + t.out ? nf(t.in) + ' read, ' + nf(t.out) + ' written' : '')));

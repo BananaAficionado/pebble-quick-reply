@@ -17,13 +17,13 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
 
 const RELEASES: &str = "https://github.com/BananaAficionado/pebble-quick-reply/releases/latest";
+/// The window's own page, for when the server isn't running.
+const WAITING: &str = if cfg!(windows) { "http://tauri.localhost/waiting.html" } else { "tauri://localhost/waiting.html" };
 const PANEL: (f64, f64) = (340.0, 492.0);
 
 struct Shell {
     server: Server,
     panel_hidden: Mutex<Instant>,
-    /// Where the window's own waiting page is, to go back to when the server stops.
-    waiting: Mutex<Option<Url>>,
     /// The part of the management page to show once there is one.
     wanted: Mutex<String>,
     awake: Sender<bool>,
@@ -142,7 +142,6 @@ fn show_main(app: &AppHandle, view: &str) {
                 })
                 .build();
             let Ok(w) = made else { return };
-            *shell(app).waiting.lock().unwrap() = w.url().ok();
             w
         }
     };
@@ -298,8 +297,8 @@ fn changed(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         if on {
             enter(app, &window);
-        } else if let Some(url) = shell(app).waiting.lock().unwrap().clone() {
-            let _ = window.navigate(url);
+        } else {
+            let _ = window.navigate(Url::parse(WAITING).unwrap());
         }
     }
 }
@@ -389,7 +388,6 @@ fn main() {
         .manage(Shell {
             server: Server::default(),
             panel_hidden: Mutex::new(Instant::now() - Duration::from_secs(9)),
-            waiting: Mutex::default(),
             wanted: Mutex::default(),
             awake: keeper(),
             checks: Mutex::default(),

@@ -99,6 +99,8 @@ run both.
 
 ## See what it uses
 
+![The AI usage page, with made-up figures](usage.jpg)
+
 **AI usage** shows, for today and the last 7, 30 or 90 days:
 
 - how many messages were answered, and how many got no suggestions

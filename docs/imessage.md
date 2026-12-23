@@ -18,8 +18,8 @@ that lets other programs use Messages on that Mac. Quick Reply talks to it.
 2. Give it **Full Disk Access** when it asks, so it can read Messages. It can also ask for **Accessibility**, which Quick Reply doesn't need.
 3. **Skip the Google and Firebase steps.** They're for BlueBubbles' own phone app.
 4. Choose a long **password** that you don't use anywhere else.
-5. If it asks for a proxy, choose **LAN URL**, so it's never put on the internet.
-6. In its settings, turn on **Startup with macOS**.
+5. Set **Proxy Service** to **LAN URL**. The others put BlueBubbles on the internet, which Quick Reply doesn't need.
+6. In its settings, set **Auto Start Method** so it opens with the Mac.
 
 You don't need its **Private API**, or to turn off any of the Mac's protections.
 
