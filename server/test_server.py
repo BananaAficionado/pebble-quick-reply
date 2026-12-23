@@ -916,6 +916,17 @@ class DesktopApp(unittest.TestCase):
         code = self.call(page, "new_key", X_Quick_Reply_App=self.TOKEN)[1]["code"]  # No password to ask for.
         self.assertRegex(code, r":%d#[0-9a-f]{64}$" % phone.server_port)
 
+    def test_it_can_start_again_straight_after_closing(self):
+        folder, phone, _ = self.start()
+        with urllib.request.urlopen("http://127.0.0.1:%d/pair" % phone.server_port) as r:
+            r.read()  # Leaves a connection that the system remembers for a while.
+        self.assertFalse(desktop.free(phone.server_port))
+        phone.shutdown()
+        phone.server_close()
+        self.assertTrue(desktop.free(phone.server_port))
+        for server in desktop.start(folder, self.TOKEN):
+            server.server_close()
+
     def test_a_second_copy_says_why_it_cannot_start(self):
         folder, phone, _ = self.start()
         with self.assertRaisesRegex(ValueError, "using port %d" % phone.server_port):

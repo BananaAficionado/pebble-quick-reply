@@ -12,7 +12,7 @@ import threading
 
 from . import admin
 from .__main__ import Server, begin, handler
-from .host import Host
+from .host import Host, addresses
 from .settings import Settings
 
 PHONE_PORT, PAGE_PORT = 8787, 8788
@@ -23,13 +23,17 @@ def tell(**what):
 
 
 def free(port):
-    """Asks as well as tries, as some systems let two programs listen on one port."""
-    with socket.socket() as s:
-        s.settimeout(0.3)
-        if s.connect_ex(("127.0.0.1", port)) == 0:
-            return False
+    """Whether nobody listens there, on any of this computer's addresses. Asks as well as tries, as some systems
+    let two programs share a port."""
+    for address in ["127.0.0.1", *filter(None, addresses().values())]:
+        with socket.socket() as s:
+            s.settimeout(0.3)
+            if s.connect_ex((address, port)) == 0:
+                return False
     try:
         with socket.socket() as s:
+            if os.name != "nt":  # Or it looks taken for a minute after this was last closed.
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             s.bind(("0.0.0.0", port))
         return True
     except OSError:

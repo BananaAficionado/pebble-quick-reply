@@ -16,7 +16,6 @@
     "publisher": "BananaAficionado",
     "homepage": "https://github.com/BananaAficionado/pebble-quick-reply",
     "license": "MIT",
-    "licenseFile": "../LICENSE",
     "copyright": "MIT licence",
     "shortDescription": "Answer iPhone messages from a Pebble",
     "longDescription": "The companion to the Quick Reply watch app. It runs on your own computer, passes messages between your accounts and your Pebble, and suggests replies if you like.",
