@@ -32,6 +32,8 @@ You need:
 
 A speech bubble appears beside the clock, and the Quick Reply window opens.
 
+<p align="center"><img src="panel.png" width="300" alt="The panel that opens from the icon: whether the phone, accounts and AI model are working, buttons to open Quick Reply and send a test, and switches to open at login and keep the computer awake."></p>
+
 > [!TIP]
 > Can't see the icon? Choose the **^** beside the clock and drag it out. Click it for a quick look at how things are, or
 > right-click it for the menu. Turn on **Start when you sign in** there.

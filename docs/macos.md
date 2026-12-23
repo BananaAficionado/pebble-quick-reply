@@ -35,6 +35,8 @@ You need:
 
 A speech bubble appears in the menu bar, and the Quick Reply window opens.
 
+<p align="center"><img src="panel.png" width="300" alt="The panel that opens from the icon: whether the phone, accounts and AI model are working, buttons to open Quick Reply and send a test, and switches to open at login and keep the computer awake."></p>
+
 > [!TIP]
 > Click the speech bubble for a quick look at how things are. Right-click it for the menu. Turn on **Open at login** there, and
 > **Keep this computer awake** if your Mac tends to fall asleep.

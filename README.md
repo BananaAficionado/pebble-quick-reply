@@ -50,7 +50,10 @@ Then, for all of them:
 - **Shows what the AI uses.** Response times, tokens, and how much of your plan is Quick Reply.
 - **Works by touch or buttons.** Scroll, tap and swipe on the Time 2 and Round 2, or use the buttons on any of them.
 
-![The management page](docs/page.jpg)
+<table><tr>
+<td width="70%"><img src="docs/page.jpg" alt="Quick Reply's window: whether the phone, computer, accounts and AI model are connected, and what to do next"></td>
+<td><img src="docs/panel.png" alt="The panel that opens from the menu bar or tray icon"></td>
+</tr><tr><td align="center"><sub>The window, which servers show in a browser</sub></td><td align="center"><sub>From the menu bar or tray</sub></td></tr></table>
 
 ## How it works
 
