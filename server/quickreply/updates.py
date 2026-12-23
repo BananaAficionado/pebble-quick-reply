@@ -31,7 +31,7 @@ REPO = "https://github.com/BananaAficionado/pebble-quick-reply"
 LATEST = REPO + "/releases/latest/download/"
 PACKAGE = "Quick-Reply-Server-Update.zip"
 # The other half signs each release and is only in the repository's secrets. The desktop app has the same one.
-PUBLIC_KEY = ""
+PUBLIC_KEY = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE1N0FEMzg2RDMwOTI4MwpSV1NEa2pCdE9LMVhBZXAyR0ZYcFVYVEVtS21UZmlTWFZrZm83R2RmT2xMOFd6Q2xEcnlvK1lWdQo="
 MODES = ("auto", "notify", "off")
 SILENT = ("app", "nsis", "appimage", "self")  # Kinds of install that can be replaced without a password.
 DAY, HOUR, QUIET = 86400, 3600, 600

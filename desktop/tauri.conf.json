@@ -11,7 +11,7 @@
     "security": { "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
   },
   "plugins": {
-    "updater": { "pubkey": "", "endpoints": ["https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/latest.json"], "windows": { "installMode": "quiet" } }
+    "updater": { "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE1N0FEMzg2RDMwOTI4MwpSV1NEa2pCdE9LMVhBZXAyR0ZYcFVYVEVtS21UZmlTWFZrZm83R2RmT2xMOFd6Q2xEcnlvK1lWdQo=", "endpoints": ["https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/latest.json"], "windows": { "installMode": "quiet" } }
   },
   "bundle": {
     "active": true,
