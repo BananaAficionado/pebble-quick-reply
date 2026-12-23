@@ -220,7 +220,7 @@ fn build_panel(app: &AppHandle) -> tauri::Result<()> {
 fn glance(app: AppHandle) -> Value {
     let server = &shell(&app).server;
     let mut out = json!({
-        "running": server.running(), "error": server.error(), "mac": cfg!(target_os = "macos"),
+        "running": server.running(), "starting": server.starting(), "error": server.error(), "mac": cfg!(target_os = "macos"),
         "version": app.package_info().version.to_string(),
         "prefs": {"login": pref(&app, "login"), "awake": pref(&app, "awake"), "dock": pref(&app, "dock")},
     });
@@ -293,6 +293,9 @@ fn changed(app: &AppHandle) {
     }
     if let Some(tray) = app.tray_by_id("tray") {
         let _ = tray.set_tooltip(Some(if on { "Quick Reply" } else { "Quick Reply is paused" }));
+    }
+    if let Some(panel) = app.get_webview_window("panel") {
+        let _ = panel.eval("refresh()");
     }
     if let Some(window) = app.get_webview_window("main") {
         if on {

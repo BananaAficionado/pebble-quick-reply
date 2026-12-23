@@ -36,6 +36,12 @@ impl Server {
         self.0.lock().unwrap().port.is_some()
     }
 
+    /// Started, but not answering yet.
+    pub fn starting(&self) -> bool {
+        let me = self.0.lock().unwrap();
+        me.child.is_some() && me.port.is_none()
+    }
+
     pub fn error(&self) -> String {
         self.0.lock().unwrap().error.clone()
     }

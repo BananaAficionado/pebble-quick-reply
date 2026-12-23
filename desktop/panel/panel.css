@@ -35,6 +35,6 @@ nav { background: var(--card); border: 1px solid var(--line); border-radius: 11p
 footer { display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding: 0 2px; } .panel button.link { padding: 2px 4px; border: 0; background: none; color: var(--dim); } .panel button.link:hover { color: var(--text); }
 
 .waiting { background: var(--page); } .waiting main { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
-.waiting img { width: 72px; } .waiting p { margin: 0; max-width: 380px; color: var(--dim); } .waiting button { padding: 9px 18px; border: 0; border-radius: 9px; font-weight: 600; }
+.waiting img { width: 72px; } .waiting p { margin: 0; min-height: 1.4em; max-width: 380px; color: var(--dim); } .waiting button { padding: 9px 18px; border: 0; border-radius: 9px; font-weight: 600; }
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

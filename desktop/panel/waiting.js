@@ -3,14 +3,15 @@
 // Shown in the window until the server answers, and again if it stops.
 const { invoke } = window.__TAURI__.core;
 const told = document.getElementById('told'), again = document.getElementById('again');
-let quiet = 0;
+let still = 0;
 
-again.addEventListener('click', () => { quiet = 0; told.textContent = 'Starting…'; again.hidden = true; invoke('act', { what: 'power' }); });
-setInterval(async () => {
-  const now = await invoke('glance');
-  if (now.running) return;
-  quiet++;
-  if (now.error) told.textContent = now.error;
-  else if (quiet > 12) told.textContent = 'Quick Reply is paused. Your watch can’t reach it.';
-  again.hidden = !now.error && quiet <= 12;
-}, 1000);
+async function look() {
+  const now = await invoke('glance'), busy = now.running || now.starting;
+  // It's neither for a moment when the app opens, so only believe that the second time.
+  still = busy ? 0 : still + 1;
+  told.textContent = busy ? 'Starting…' : now.error || (still > 1 ? 'Quick Reply is paused. Your watch can’t reach it.' : '');
+  again.hidden = busy || !(now.error || still > 1);
+}
+again.addEventListener('click', async () => { again.hidden = true; told.textContent = 'Starting…'; still = 0; await invoke('act', { what: 'power' }); });
+setInterval(look, 700);
+look();

@@ -60,13 +60,13 @@ function toggle(name, text, on) {
 let told = '', drawn = '';
 function draw(now) {
   const s = now.state;
-  const status = !now.running ? (now.error ? ['bad', 'Stopped'] : ['', 'Paused']) : !s ? ['warn', 'Busy'] : ['good', 'Running'];
+  const status = now.starting ? ['warn', 'Starting…'] : !now.running ? (now.error ? ['bad', 'Stopped'] : ['', 'Paused']) : !s ? ['warn', 'Busy'] : ['good', 'Running'];
   const body = s ? el('nav', null, rows(s).map(([view, title, [look, text]]) => el('button.row', { type: 'button', onclick: () => act(view) },
     el('span.badge', null, icon(view)), el('span.grow', null, el('b', null, title), el('small' + (look && look !== 'plain' ? '.' + look : ''), null, text)), el('span.more', { 'aria-hidden': 'true' }, '›'))))
-    : el('.empty', null, now.error || (now.running ? 'One moment…' : 'Your watch can’t reach this computer until you start it.'));
+    : el('.empty', null, now.error || (now.running || now.starting ? 'One moment…' : 'Your watch can’t reach this computer until you start it.'));
   app.replaceChildren(...[
     el('header', null, el('img', { src: 'icon.svg', alt: '' }), el('.grow', null, el('b', null, 'Quick Reply'), el('small', null, el('i.dot.' + (status[0] || 'off')), status[1])),
-      el('button.power', { type: 'button', onclick: async (e) => { e.currentTarget.disabled = true; await act('power'); setTimeout(refresh, 600); } }, now.running ? 'Pause' : 'Start')),
+      el('button.power', { type: 'button', disabled: !!now.starting, onclick: async (e) => { e.currentTarget.disabled = true; drawn = ''; await act('power'); setTimeout(refresh, 300); } }, now.running ? 'Pause' : 'Start')),
     body,
     el('.buttons', null, el('button.main', { type: 'button', onclick: () => act('open') }, 'Open'), el('button', { type: 'button', disabled: !s, onclick: async () => {
       try { await invoke('send_test'); told = 'Sent. Open Quick Reply on your watch.'; } catch (e) { told = String(e); }
@@ -81,9 +81,10 @@ function draw(now) {
 }
 
 async function refresh() {
-  const now = await invoke('glance'), key = JSON.stringify([now.running, now.error, now.prefs, now.state && rows(now.state)]);
+  const now = await invoke('glance'), key = JSON.stringify([now.running, now.starting, now.error, now.prefs, now.state && rows(now.state)]);
   if (key !== drawn) { drawn = key; draw(now); }
 }
+// The app also calls refresh() when the server starts or stops.
 addEventListener('focus', refresh);
 setInterval(() => { if (document.hasFocus()) refresh(); }, 4000);
 refresh();
