@@ -8,9 +8,9 @@
 
 [Get started](#get-started) · [Watch app](https://apps.repebble.com/3160ae8272a64c4c95c9cb3c) · [Downloads](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest) · [Help](https://github.com/BananaAficionado/pebble-quick-reply/issues)
 
-<img src="docs/demo.gif" width="300" alt="A message opens on the watch. Three dots appear, then three suggested replies type themselves in. One is picked and sent. For the next message, a reply is dictated and sent.">
+<img src="docs/demo.gif" width="300" alt="A black Pebble Time 2. A message from Sam opens, three suggested replies type themselves in, and one is picked and sent. Next, a group chat is opened from the list and answered with a suggestion. Then Mum sends a photo of a dog, and a reply is dictated and sent.">
 
-<sub>A suggested reply, then a dictated one. Recorded in the Pebble emulator with made-up messages.</sub>
+<sub>A suggested reply, a group chat, and a dictated answer to a photo. Recorded in the Pebble emulator with made-up messages.</sub>
 
 </div>
 
