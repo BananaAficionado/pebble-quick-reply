@@ -21,7 +21,7 @@ its guide:
 
 | Where | Step by step | Download |
 |---|---|---|
-| **Mac** | **[Set up on a Mac](docs/macos.md)** | [Apple chip](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/Quick-Reply-Mac-Apple-Silicon.dmg) · [Intel](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/Quick-Reply-Mac-Intel.dmg) |
+| **Mac** | **[Set up on a Mac](docs/macos.md)** | [Apple Silicon](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/Quick-Reply-Mac-Apple-Silicon.dmg) · [Intel](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/Quick-Reply-Mac-Intel.dmg) |
 | **Windows** | **[Set up on Windows](docs/windows.md)** | [Installer](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/Quick-Reply-Windows.exe) |
 | **Linux desktop** | **[Set up on Linux](docs/linux.md)** | [.deb](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/Quick-Reply-Linux.deb) · [.rpm](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/Quick-Reply-Linux.rpm) · [AppImage](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/Quick-Reply-Linux.AppImage) |
 | **Home server or NAS** | **[Set up a server](docs/server.md)** · [TrueNAS](docs/truenas.md) | Docker |
@@ -79,7 +79,7 @@ An early version. It works with the demo conversations it starts with.
 | iMessage | Connects to a real account; replying is still being tested. Needs an always-on Mac with [BlueBubbles](docs/imessage.md) |
 | Gmail | Built, not yet tried with a real account |
 | WhatsApp, Messenger | Server only. Both connect to a real account; replying is still being tested. Against Meta's terms: read [the risks](docs/server.md#whatsapp-and-messenger) |
-| Mac app | New. Tried on a Mac with an Apple chip |
+| Mac app | New. Tried on a Mac with Apple Silicon |
 | Windows and Linux apps | New. Built and tested automatically, but not yet used on real computers |
 | Cloud AI models | New. Built from each provider's documentation, not yet tried with paid accounts |
 

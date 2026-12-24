@@ -2,8 +2,8 @@
 
 | For | Download | Guide |
 |---|---|---|
-| Mac with an Apple chip | `Quick-Reply-Mac-Apple-Silicon.dmg` | [Mac](https://github.com/BananaAficionado/pebble-quick-reply/blob/main/docs/macos.md) |
-| Mac with an Intel processor | `Quick-Reply-Mac-Intel.dmg` | [Mac](https://github.com/BananaAficionado/pebble-quick-reply/blob/main/docs/macos.md) |
+| Mac (Apple Silicon) | `Quick-Reply-Mac-Apple-Silicon.dmg` | [Mac](https://github.com/BananaAficionado/pebble-quick-reply/blob/main/docs/macos.md) |
+| Mac (Intel) | `Quick-Reply-Mac-Intel.dmg` | [Mac](https://github.com/BananaAficionado/pebble-quick-reply/blob/main/docs/macos.md) |
 | Windows 10 or 11 | `Quick-Reply-Windows.exe` | [Windows](https://github.com/BananaAficionado/pebble-quick-reply/blob/main/docs/windows.md) |
 | Ubuntu, Debian, Mint | `Quick-Reply-Linux.deb` | [Linux](https://github.com/BananaAficionado/pebble-quick-reply/blob/main/docs/linux.md) |
 | Fedora | `Quick-Reply-Linux.rpm` | [Linux](https://github.com/BananaAficionado/pebble-quick-reply/blob/main/docs/linux.md) |

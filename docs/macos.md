@@ -20,7 +20,7 @@ You need:
 
    | Your Mac | Download |
    |---|---|
-   | Apple chip (M1 or later) | [**Quick-Reply-Mac-Apple-Silicon.dmg**](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/Quick-Reply-Mac-Apple-Silicon.dmg) |
+   | Apple Silicon (M1 or later) | [**Quick-Reply-Mac-Apple-Silicon.dmg**](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/Quick-Reply-Mac-Apple-Silicon.dmg) |
    | Intel | [**Quick-Reply-Mac-Intel.dmg**](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest/download/Quick-Reply-Mac-Intel.dmg) |
 
 2. Open the file and drag **Quick Reply** onto **Applications**.
