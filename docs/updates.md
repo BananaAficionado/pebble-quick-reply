@@ -32,7 +32,7 @@ A server keeps the new version in its data folder and runs that instead of the o
 Docker or TrueNAS, which will go on showing the image's own version. The management page shows the one that's running.
 
 - **If a new version doesn't start**, the server goes back to the one before and doesn't try that version again by itself.
-- **Some versions need a new image.** The page says so. Update it by hand, as below.
+- **Some versions need a new image**, such as 0.8.0. The page says so. Update it by hand, as below.
 - **Ollama and the WhatsApp and Messenger bridges** aren't included. Update those by hand.
 
 To choose without opening the page, set `QR_UPDATES` to `auto`, `notify` or `off` in the app's environment. A choice made on the page
