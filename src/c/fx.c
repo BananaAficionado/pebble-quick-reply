@@ -47,6 +47,22 @@ void fx_start(Fx *fx, int ms, Ease kind, FxStep step, FxDone done) {
   animation_schedule(fx->animation);
 }
 
+int fx_clock(void) {
+  static uint32_t last;
+  static int total;
+  time_t now;
+  uint16_t ms;
+  time_ms(&now, &ms);
+  uint32_t wall = (uint32_t)now * 1000 + ms;
+  int step = (int)(wall - last);
+  // The seconds and milliseconds don't always turn over together, which looks like a second back and then forward again.
+  // The phone can set the time too.
+  if (step < 0 || step > 1000) step = 30;
+  last = wall;
+  total += step;
+  return total / FX_SLOW;
+}
+
 void fx_dots(GContext *ctx, GPoint center, GColor color, int phase) {
   static const int8_t lift[] = {0, 3, 5, 3, 0, 0, 0, 0};
   graphics_context_set_fill_color(ctx, color);

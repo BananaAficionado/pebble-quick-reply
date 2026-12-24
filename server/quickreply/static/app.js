@@ -423,7 +423,7 @@ const pages = {
       try { r = await call('try_message', { text: say.input.value }); } catch (e) { result.replaceChildren(); throw e; }
       const used = r.why.facts && r.why.facts.length ? 'Used: ' + r.why.facts.join(' ') : r.why.plans ? 'Checked your calendar or the weather.' : 'Didn’t need your calendar or the weather.';
       result.replaceChildren(el('.replies', null, r.replies.map((t) => el('div', null, t))),
-        el('p.dim.small', null, r.why.kind === 'secret' ? 'It’s about a password or code, so nothing is suggested.' : 'Read as ' + (KINDS[r.why.kind] || 'a message') + '. ' + used + ' Took ' + secs(r.ms) + (r.why.tokens ? ' and ' + nf(r.why.tokens) + ' tokens.' : '.')));
+        el('p.dim.small', null, r.why.kind === 'secret' ? 'It looks like it’s about a password or code, so nothing is suggested.' : 'Read as ' + (KINDS[r.why.kind] || 'a message') + '. ' + used + ' Took ' + secs(r.ms) + (r.why.tokens ? ' and ' + nf(r.why.tokens) + ' tokens.' : '.')));
     }, e1);
     say.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
     return [
@@ -539,12 +539,15 @@ function aiCard() {
     const urls = state.servers.map((s) => s.url).join('\n') || (state.desktop ? 'http://127.0.0.1:11434' : '');
     const servers = field('Ollama servers', { value: urls, rows: 2, autocapitalize: 'off' }, 'one per line, tried in order');
     servers.input.style.minHeight = '64px';
+    const photos = el('input', { type: 'checkbox', checked: ai.pictures });
     return [el('p', null, 'The model runs in ', out('https://ollama.com/download', 'Ollama'), ', which is free, and nothing leaves your own computers. The one suggested here needs about 3 GB of memory.'),
       state.desktop && !state.servers.some((s) => s.up) && el('ol.steps.top', null, el('li', null, 'Install ', out('https://ollama.com/download', 'Ollama'), ' and open it once.'), el('li', null, 'Press Save below.'), el('li', null, 'Press Download, which appears once Ollama answers. It’s about 1.4 GB.')),
       ai.kind === 'ollama' && el('ul.list', null, state.servers.map((s) => el('li', null, el('span.dot' + (s.up ? '' : '.bad')), el('.grow', null, s.url, el('p.dim.small', null, !s.up ? 'Not answering' : s.models.includes(state.model) ? 'Has the model' : 'Doesn’t have ' + state.model)),
         s.up && !s.models.includes(state.model) && state.model && !(pull && !pull.error) ? el('span.end', null, action('Download', 'main', async () => changed(await call('download_model', { url: s.url }), 'Downloading.'), error)) : null))),
       pull ? (pull.error ? el('p.error', null, 'Download failed: ' + pull.error) : el('div', null, el('p.dim.small', null, 'Downloading ' + pull.model + ': ' + pull.percent + '%'), bar(pull.percent))) : null,
-      servers.node, model.node, error, el('.row', null, action(ai.kind === 'ollama' ? 'Save' : 'Save and use', 'main', async () => changed(await call('save_model', { servers: servers.input.value, model: model.input.value }), 'Saved.'), error))];
+      servers.node, model.node,
+      el('label.check', null, photos, el('span', null, 'Let it look at photos', el('div.dim.small', null, 'Only for models that can, such as qwen3-vl. They stay on your own computers. Slow without a graphics card.'))),
+      error, el('.row', null, action(ai.kind === 'ollama' ? 'Save' : 'Save and use', 'main', async () => changed(await call('save_model', { servers: servers.input.value, model: model.input.value, pictures: photos.checked }), 'Saved.'), error))];
   };
   const remote = (name) => {
     const p = ai.providers[name], list = el('datalist', { id: 'models' }), using = ai.kind === name;
@@ -552,7 +555,7 @@ function aiCard() {
     const account = name === 'cloudflare' && field('Account ID', { value: p.account, autocapitalize: 'off' }, 'the 32 characters after dash.cloudflare.com/');
     const key = field(name === 'cloudflare' ? 'API token' : 'API key', { type: 'password', autocomplete: 'off', placeholder: p.saved ? 'Saved. Leave empty to keep it' : '' }, name === 'custom' ? 'if it needs one' : '');
     const model = field('Model', { value: p.model, autocapitalize: 'off', list: 'models' });
-    const facts = el('input', { type: 'checkbox', checked: ai.facts }), agree = el('input', { type: 'checkbox', checked: using });
+    const facts = el('input', { type: 'checkbox', checked: ai.facts }), agree = el('input', { type: 'checkbox', checked: using }), photos = el('input', { type: 'checkbox', checked: p.pictures });
     const typed = () => ({ name, key: key.input.value, url: url ? url.input.value : '', account: account ? account.input.value : '', model: model.input.value });
     return [using && ai.problem ? el('p.error', null, 'The latest message got no suggestions: ' + ai.problem + '.') : null,
       el('p', null, AI_HELP[name].map((x) => (Array.isArray(x) ? out(...x) : x))),
@@ -563,10 +566,11 @@ function aiCard() {
         toast(found.length + ' found. Clear the Model box to see them.');
         model.input.focus();
       }, error)),
-      el('.warning', null, el('b', null, 'Your messages leave your own computers.'), el('p.small', null, 'Each time one opens on the watch, it and the few before it go to ' + p.company + '. Names of the people are left out, but not what they wrote. Messages about passwords and codes are never sent.'),
-        el('label.check', null, agree, el('span', null, 'I understand')), el('label.check', null, facts, el('span', null, 'Also send what my calendar and the weather say', el('div.dim.small', null, 'Only when a message is about them, and only busy or free, or the time of an event it names.')))),
+      el('.warning', null, el('b', null, 'Your messages leave your own computers.'), el('p.small', null, 'Each time one opens on the watch, it and the few before it go to ' + p.company + '. Names of the people are left out, but not what they wrote. Messages that look like they hold a password or code are left out, but it can’t spot every one.'),
+        el('label.check', null, agree, el('span', null, 'I understand')), el('label.check', null, facts, el('span', null, 'Also send what my calendar and the weather say', el('div.dim.small', null, 'Only when a message is about them, and only busy or free, or the time of an event it names.'))),
+        el('label.check', null, photos, el('span', null, 'Also send photos people send me', el('div.dim.small', null, 'The newest one in a message you open goes to ' + p.company + '. If the Pebble app is set to describe photos, so do the last 3 in a chat you open. Photos can show faces, homes, documents and codes, and nothing is hidden first. Turns itself off if the model can’t look at them.')))),
       error,
-      el('.row', null, action(using ? 'Test and save' : 'Test and use', 'main', async () => changed(await call('save_ai', { ...typed(), agree: agree.checked, facts: facts.checked }), 'Saved.'), error),
+      el('.row', null, action(using ? 'Test and save' : 'Test and use', 'main', async () => changed(await call('save_ai', { ...typed(), agree: agree.checked, facts: facts.checked, pictures: photos.checked }), 'Saved.'), error),
         p.saved && action('Remove', 'danger', async () => { if (await sure('Remove ' + p.title + ' and its saved key?', 'Remove')) changed(await call('forget_ai', { name }), 'Removed.'); }, error))];
   };
   const pick = choose('Suggest replies with', options, ai.kind, (kind) => {

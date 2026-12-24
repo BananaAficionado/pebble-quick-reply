@@ -11,6 +11,7 @@ typedef struct {
 } Request;
 
 static CommHandler s_handler;
+static ThumbHandler s_thumb_handler;
 static Request s_queue[QUEUE_SIZE];
 static int s_queued;
 static int s_tries;
@@ -97,12 +98,18 @@ static void on_received(DictionaryIterator *in, void *context) {
   Tuple *seq = dict_find(in, MESSAGE_KEY_SEQ);
   if (!cmd || !seq) return;
   const char *data = text_of(in, MESSAGE_KEY_DATA);
+  Tuple *image = dict_find(in, MESSAGE_KEY_IMAGE);
+  if (image) {
+    if (image->type == TUPLE_BYTE_ARRAY && data) s_thumb_handler(id ? id : "", data, image->value->data, image->length);
+    return;
+  }
   s_handler(cmd, seq->value->uint32, id ? id : "", data ? data : "",
             text_of(in, MESSAGE_KEY_ERROR));
 }
 
-void comm_init(CommHandler handler) {
+void comm_init(CommHandler handler, ThumbHandler thumb_handler) {
   s_handler = handler;
+  s_thumb_handler = thumb_handler;
   // Starts at the clock so a number is never used twice, even across launches.
   s_seq = time(NULL);
   app_message_register_inbox_received(on_received);

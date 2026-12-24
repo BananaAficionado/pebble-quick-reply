@@ -18,6 +18,7 @@ from urllib.parse import urlencode, urlsplit
 
 import certifi
 
+from . import pictures
 from .suggest import KINDS, Tally, clean, kind_of, lines, waiting_for
 
 # `model` is each one's small, quick kind, which is plenty for this. `usage` is what telling how much of
@@ -34,6 +35,7 @@ PROVIDERS = {
     "custom": {"title": "Another server", "company": "whoever runs that server", "url": "", "model": "", "usage": ""},
 }
 FREE_NEURONS = 10000  # What Cloudflare gives everyone each day.
+NO_PICTURES = (400, 404, 413, 415, 422)  # What a provider answers when a model can't take one.
 MOST_TOKENS = 1024  # Some models think first, and that counts. Three short replies are about 40.
 
 WRITE = (
@@ -116,6 +118,12 @@ def setting(env, name, what):
     return env.get("QR_%s_%s" % (name.upper(), what), "").strip()
 
 
+def sees(env, name):
+    """Whether photos may go to a provider. The setting names the model that was found able to look at them, so
+    choosing another one turns this off."""
+    return setting(env, name, "PICTURES") == (setting(env, name, "MODEL") or PROVIDERS[name]["model"] or None)
+
+
 def account(env, name):
     """How to reach a provider, from the settings. None if it isn't set up."""
     about = PROVIDERS[name]
@@ -129,7 +137,8 @@ def account(env, name):
         url = setting(env, name, "URL")
     if not url or not (key or name == "custom"):
         return None
-    return {"name": name, "url": url, "key": key, "model": setting(env, name, "MODEL") or about["model"]}
+    return {"name": name, "url": url, "key": key, "model": setting(env, name, "MODEL") or about["model"],
+            "pictures": sees(env, name)}
 
 
 def headers_for(name, key):
@@ -169,6 +178,7 @@ class Cloud:
         self._limit, self._timeout, self._note = limit, timeout, note
         self.name, self.model = place["name"], place["model"]
         self.title = PROVIDERS[self.name]["title"]
+        self.pictures = bool(place.get("pictures"))
         self.problem = ""  # Why the latest message got no replies.
         # How to ask for as little thinking as possible, best first. Models differ in what they accept, so what
         # one refuses isn't tried again.
@@ -193,10 +203,15 @@ class Cloud:
         if problem and self._note:
             self._note("No suggestions: %s" % problem, bad=True)
 
-    def _body(self, system, text, way):
+    def _body(self, system, text, way, picture=None):
+        said = text
         if self.name == "claude":
-            return {"model": self.model, "max_tokens": MOST_TOKENS, "system": system, "messages": [{"role": "user", "content": text}], **way}
-        body = {"model": self.model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}], **way}
+            if picture:
+                said = [{"type": "image", "source": {"type": "base64", "media_type": picture.kind, "data": picture.base64}}, {"type": "text", "text": text}]
+            return {"model": self.model, "max_tokens": MOST_TOKENS, "system": system, "messages": [{"role": "user", "content": said}], **way}
+        if picture:
+            said = [{"type": "text", "text": text}, {"type": "image_url", "image_url": {"url": "data:%s;base64,%s" % (picture.kind, picture.base64)}}]
+        body = {"model": self.model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": said}], **way}
         # OpenAI's newer models refuse the older name, which everybody else still takes.
         body["max_completion_tokens" if self.name == "openai" else "max_tokens"] = MOST_TOKENS
         if self.name == "openai":
@@ -206,7 +221,7 @@ class Cloud:
             body.update(provider={"data_collection": "deny"}, **({"reasoning": {"effort": effort}} if effort else {}))
         return body
 
-    def _post(self, system, text, tally):
+    def _post(self, system, text, tally, picture=None):
         path = "/messages" if self.name == "claude" else "/chat/completions"
         while True:
             with self._lock:
@@ -214,7 +229,7 @@ class Cloud:
             began = time.monotonic()
             try:
                 answer, headers = ask(self.title, self._place["url"] + path, headers_for(self.name, self._place["key"]),
-                                      self._body(system, text, way), self._timeout)
+                                      self._body(system, text, way, picture), self._timeout)
             except Refusal as e:
                 with self._lock:
                     if e.status in (400, 422) and len(self._ways) > 1:
@@ -243,6 +258,39 @@ class Cloud:
         except (KeyError, IndexError, TypeError, AttributeError):
             raise Refusal("%s gave an answer that makes no sense" % self.title) from None
 
+    def can_see(self):
+        """Whether the model really looks at pictures, tried with a made-up one: some servers take a picture and
+        quietly ignore it. Raises Refusal if there's no telling."""
+        picture, colours = pictures.two_colours()
+        try:
+            return pictures.named(self._post("You describe pictures.", pictures.TEST, Tally(), picture)) == colours
+        except Refusal as e:
+            if e.status in NO_PICTURES:
+                return False
+            raise
+
+    def _no_more(self):
+        """It wouldn't take a photo, so it gets no more of them until the settings change."""
+        self.pictures = False
+        if self._note:
+            self._note("%s wouldn't take a photo, so photos are off for now" % self.title, bad=True)
+
+    def describe(self, message):
+        """What a photo shows, in a few words, or nothing."""
+        picture = pictures.newest([message]) if self.pictures and not self.full() else None
+        if not picture:
+            return ""
+        tally = Tally()
+        try:
+            return pictures.tidy(self._post(pictures.DESCRIBER, pictures.DESCRIBE, tally, picture))
+        except Refusal as e:  # Anything else that's wrong shows when it's asked for replies.
+            if e.status in NO_PICTURES and self.pictures:
+                self._no_more()
+            return ""
+        finally:
+            if self._stats and tally.calls:
+                self._stats.add(self.name, self.model, None, 0, tally.tokens_in, tally.tokens_out, tally.calls, tally.cost, tally.neurons)
+
     def __call__(self, thread_name, messages, why=None, count=True):
         """Up to three replies. `why` is filled with what they were based on."""
         why = {} if why is None else why
@@ -255,7 +303,14 @@ class Cloud:
             return []
         tally = Tally()
         try:
-            replies = self._replies(thread_name, waiting, why, tally)
+            picture = pictures.newest(waiting.photos) if self.pictures else None
+            try:
+                replies = self._replies(thread_name, waiting, why, tally, picture)
+            except Refusal as e:
+                if not picture or e.status not in NO_PICTURES:
+                    raise
+                replies = self._replies(thread_name, waiting, why, tally)
+                self._no_more()  # So it was the photo.
             self._tell("" if replies else "%s gave no usable replies" % self.title)
         except Refusal as e:
             replies = []
@@ -268,9 +323,9 @@ class Cloud:
         why.update(tokens=tally.tokens_in + tally.tokens_out)
         return replies
 
-    def _replies(self, thread_name, waiting, why, tally):
+    def _replies(self, thread_name, waiting, why, tally, picture=None):
         text = waiting.text
-        kind = "several" if len(waiting.asked) > 1 else kind_of(text) or "other"
+        kind = "several" if len(waiting.asked) > 1 else kind_of(text, bool(picture)) or "other"
         known = self._context.about(text, "yes_no" if kind == "several" else kind) if self._context else None
         if known and (kind == "several" or known.kind and not self._share):
             known.kind = ""  # Without the facts, it can't answer from them.
@@ -283,7 +338,9 @@ class Cloud:
         shown = nameless(chat, thread_name) + "\n\nThe new message to answer: " + text
         if facts:
             shown += "\nWhat Me knows: %s Fit the replies to this, briefly." % facts
-        said = self._post(WRITE % order, shown, tally)
+        if picture:
+            shown += "\n" + pictures.ABOUT
+        said = self._post(WRITE % order, shown, tally, picture)
         drafts = [re.sub(r"^\s*(?:[-*\u2022]|\(?\d[.):]|line \d:)\s*", "", line, flags=re.I) for line in said.splitlines() if line.strip()][:3]
         names = list(slots or ())
         if known and names:

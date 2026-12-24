@@ -66,13 +66,14 @@ class Stats:
             print("stats: %s" % type(e).__name__, flush=True)
 
     def add(self, provider, model, ok, ms=0, tokens_in=0, tokens_out=0, calls=1, cost=0, neurons=0):
-        """One message answered, or not, by a model. It may have taken more than one call."""
+        """One message answered, or not, by a model. It may have taken more than one call. With None for `ok` it was
+        something else, such as describing a photo: only what it used counts."""
         tokens = tokens_in + tokens_out
-        row = {"n": int(ok), "failed": int(not ok), "calls": calls, "ms": ms if ok else 0, "in": tokens_in, "out": tokens_out,
+        row = {"n": int(ok is True), "failed": int(ok is False), "calls": calls, "ms": ms if ok else 0, "in": tokens_in, "out": tokens_out,
                "cost": cost, "neurons": neurons, "ms_min": ms if ok else None, "ms_max": ms if ok else None,
                "tokens_min": tokens if ok and tokens else None, "tokens_max": tokens if ok and tokens else None}
         with self._lock:
-            self.last, day = ms, self._day()
+            self.last, day = self.last if ok is None else ms, self._day()
             models = self._days.setdefault(day.isoformat(), {})
             name = "%s|%s" % (provider, model)
             models[name] = merged([models.get(name, blank()), row])

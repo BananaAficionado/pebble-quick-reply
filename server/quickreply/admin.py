@@ -26,6 +26,7 @@ from . import cloud, context
 from .host import DEFAULT_CANNED, addresses, connectors, listed, suggester
 from .matrix import CONNECTING, Bridge, Refused
 from .model import Message, Offline, Uncertain
+from .suggest import can_see
 
 FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.css": ("app.css", "text/css; charset=utf-8"),
          "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml"), "/shortcut.svg": ("shortcut.svg", "image/svg+xml"),
@@ -361,22 +362,29 @@ class Page:
 
     # Suggestions
 
-    def save_model(self, servers="", model="", **_):
+    def save_model(self, servers="", model="", pictures=False, **_):
         urls = listed(servers.replace("\n", ","))
         if any(not re.fullmatch(r"https?://[^\s/@?#]+/?", u) for u in urls):
             raise Wrong("Each address should look like http://100.x.y.z:11434")
-        return self._apply({"QR_AI": "ollama", "OLLAMA_URLS": ",".join(urls), "OLLAMA_MODEL": model.strip()}, "Changed the AI model")
+        model = model.strip()
+        seen = bool(pictures and model) and any(can_see(u, model) for u in urls)
+        state = self._apply({"QR_AI": "ollama", "OLLAMA_URLS": ",".join(urls), "OLLAMA_MODEL": model, "OLLAMA_PICTURES": model if seen else ""},
+                            "Changed the AI model")
+        return dict(state, message="Saved. Photos stay off: no server has that model yet, or it can't look at them.") if pictures and not seen else state
 
     def _ai(self, env):
         """Which model is in use and what's saved for each kind. Never a key."""
         kind = cloud.chosen(env)
-        out = {"kind": kind, "problem": self._host.model_problem, "facts": env.get("QR_AI_FACTS") == "1", "usage": env.get("QR_AI_USAGE") == "1",
+        out = {"kind": kind, "problem": self._host.model_problem,
+               "pictures": bool(env.get("OLLAMA_MODEL")) and env.get("OLLAMA_PICTURES") == env.get("OLLAMA_MODEL"),
+               "facts": env.get("QR_AI_FACTS") == "1", "usage": env.get("QR_AI_USAGE") == "1",
                "limit": int(env.get("QR_AI_LIMIT") or 0), "free_neurons": cloud.FREE_NEURONS, "providers": {}}
         for name, about in cloud.PROVIDERS.items():
             out["providers"][name] = {
                 "title": about["title"], "company": about["company"], "plan": about["usage"], "model": cloud.setting(env, name, "MODEL") or about["model"],
                 "saved": bool(cloud.setting(env, name, "KEY")), "admin": bool(cloud.setting(env, name, "ADMIN_KEY")), "ready": bool(cloud.account(env, name)),
-                "account": cloud.setting(env, name, "ACCOUNT") if name == "cloudflare" else "", "url": cloud.setting(env, name, "URL") if name == "custom" else ""}
+                "account": cloud.setting(env, name, "ACCOUNT") if name == "cloudflare" else "", "url": cloud.setting(env, name, "URL") if name == "custom" else "",
+                "pictures": cloud.sees(env, name) and (name != kind or getattr(self._host.service.suggester, "pictures", False))}
         out["month"] = self._host.stats.month(kind) if kind in cloud.PROVIDERS else None
         return out
 
@@ -415,7 +423,7 @@ class Page:
         except cloud.Refusal as e:
             raise Wrong("%s." % e) from None
 
-    def save_ai(self, name="", key="", account="", url="", model="", facts=False, agree=False, **_):
+    def save_ai(self, name="", key="", account="", url="", model="", facts=False, agree=False, pictures=False, **_):
         """Tries a provider with a made-up message, and uses it from then on if that works."""
         changes, env = self._cloud(name, key, account, url, model)
         if not changes["QR_%s_MODEL" % name.upper()]:
@@ -427,14 +435,22 @@ class Page:
         try_it = cloud.Cloud(cloud.account(env, name), stats=self._host.stats)
         if not try_it("Sam", [Message("try", "Are you free for lunch tomorrow?", int(time.time()))], why):
             raise Wrong("Not saved: %s." % (why.get("problem") or "it gave no replies"))
+        took, seen, told = self._host.stats.last / 1000, False, ""
+        if pictures:
+            try:
+                seen = try_it.can_see()
+                told = " It can look at photos too." if seen else " Photos stay off: this model can't look at them."
+            except cloud.Refusal as e:
+                told = " Photos stay off: %s." % e
+        changes["QR_%s_PICTURES" % name.upper()] = try_it.model if seen else ""
         changes.update(QR_AI=name, QR_AI_FACTS="1" if facts else "0")
         state = self._apply(changes, "Changed the AI model to %s" % cloud.PROVIDERS[name]["title"])
-        return dict(state, message="Working. It took %.1f seconds." % (self._host.stats.last / 1000))
+        return dict(state, message="Working. It took %.1f seconds.%s" % (took, told))
 
     def forget_ai(self, name="", **_):
         if name not in cloud.PROVIDERS:
             raise Wrong("There's no such provider.")
-        blank = {"QR_%s_%s" % (name.upper(), what): "" for what in ("KEY", "ADMIN_KEY", "MODEL", "ACCOUNT", "URL")}
+        blank = {"QR_%s_%s" % (name.upper(), what): "" for what in ("KEY", "ADMIN_KEY", "MODEL", "ACCOUNT", "URL", "PICTURES")}
         if cloud.chosen(self._env()) == name:
             blank["QR_AI"] = "off"
         return self._apply(blank, "Removed %s" % cloud.PROVIDERS[name]["title"])

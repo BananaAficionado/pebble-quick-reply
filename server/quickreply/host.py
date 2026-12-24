@@ -53,7 +53,7 @@ def suggester(env, phone_place=lambda: None, stats=None, note=None):
     if kind == "ollama":
         urls, model = listed(env.get("OLLAMA_URLS")), env.get("OLLAMA_MODEL")
         return Ollama(urls, model, context=context.build(env, phone_place), facts_model=env.get("OLLAMA_FACTS_MODEL"),
-                      stats=stats) if urls and model else None
+                      stats=stats, pictures=env.get("OLLAMA_PICTURES") == model) if urls and model else None
     place = cloud.account(env, kind)
     return cloud.Cloud(place, context.build(env, phone_place), env.get("QR_AI_FACTS") == "1", stats, int(env.get("QR_AI_LIMIT") or 0),
                        note=note) if place and place["model"] else None

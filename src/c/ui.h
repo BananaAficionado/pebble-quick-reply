@@ -12,6 +12,7 @@ extern Look g_look;
 void look_init(void);
 void look_set(const char *dark, const char *accent);
 GColor legible_on(GColor color);
+int brightness(GColor color);
 #define ACCENT g_look.accent
 #define ERROR_RED GColorDarkCandyAppleRed
 
@@ -36,9 +37,29 @@ void draw_select_hint(Layer *layer, GContext *ctx);
 // The same, slid out past the edge by `out` pixels.
 void draw_hint(GContext *ctx, GRect bounds, GColor circle, GColor arrow, int out);
 
+// What a photo shows, outlined so that it can't be taken for what somebody wrote.
+#define NOTE_PAD 8
+// `thumb` is the photo itself, or NULL. No wider than NOTE_PAD inside the box: src/pkjs/index.js asks for that size.
+int note_height(const char *note, GBitmap *thumb, int width);
+void draw_note(GContext *ctx, GRect box, const char *note, GBitmap *thumb, GColor outline, GTextAlignment align);
+
+bool thumbs_add(const char *number, const uint8_t *png, size_t size);
+GBitmap *thumbs_get(const char *number);
+void thumbs_clear(void);
+
+// A speech bubble that hops from side to side while something is on its way, `ms` after it started, leaving a conversation
+// behind. As `rest` goes to 1000 it settles into the icon of a message, around `c`. Only a `busy` one has anything in it.
+void draw_wait(GContext *ctx, GPoint c, GColor bubble, GColor back, int ms, int rest, bool busy);
+// The bubble on a layer of its own. Starts hidden.
+Layer *wait_layer_create(GRect frame);
+void wait_layer_show(Layer *layer, bool shown);
+void wait_layer_destroy(Layer *layer);
+
 void chat_window_push(void);
 void chat_window_remove(void);
 void chat_window_messages(const char *data, const char *error);
+void chat_window_thumb(void);
+bool chat_window_shows(const char *id);
 
 void reply_window_push(void);
 void reply_window_update(void);
@@ -62,6 +83,9 @@ extern bool g_popup;
 void popup_window_push(void);
 void popup_window_look(void);
 void popup_window_message(const char *data, const char *error);
+// Changes a message's words where it is, without showing it again.
+void popup_window_described(const char *data);
+void popup_window_thumb(void);
 // Shows the next message underneath, if there is one.
 bool popup_next(void);
 void popup_close(bool replied);

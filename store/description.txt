@@ -22,7 +22,7 @@ iMessage, WhatsApp, Messenger and Gmail. This is an early version, and replying 
 PRIVATE
 Everything between phone and computer is encrypted. Your messages aren't stored; the optional WhatsApp and Messenger add-on keeps them for 7 days.
 
-SUGGESTED REPLIES are optional. They come from an AI model on your own computer, or one you choose, such as Claude, ChatGPT, Gemini or Cloudflare. If you choose one of those, messages you open are sent to that company.
+SUGGESTED REPLIES are optional. They come from an AI model on your own computer, or one you choose, such as Claude, ChatGPT, Gemini or Cloudflare. If you choose one of those, messages you open are sent to that company. Photos are sent only if you turn that on.
 
 ON ANDROID you don't need this. The Pebble app can already reply there.
 

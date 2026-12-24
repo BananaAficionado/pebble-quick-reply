@@ -24,9 +24,13 @@ You choose it under **Suggestions**, in every version of Quick Reply.
 What Quick Reply does to limit that:
 
 - **Names are swapped** for made-up labels. What people wrote isn't changed, so it can still name somebody.
-- **Messages about passwords and codes** are never sent.
+- **Messages that look like they hold a password or code** are left out, yours as well as other people's. If the message you're
+  answering is one, nothing is sent and nothing is suggested. It goes by words such as "password", "OTP" and "code", and by the look
+  of card numbers and one-time codes. **It can't spot every one**, above all in other languages or when a password is sent without
+  saying so.
 - **Your calendar and the weather** are sent only if you tick that box, only when a message is about them, and only as busy or free,
   or the time of an event it names.
+- **Photos** are never sent unless you [turn that on](#photos).
 - It asks only when you open a message, never in the background, so you don't pay for ones you don't read.
 
 ## On your own computer
@@ -97,6 +101,52 @@ Choose **Another server** for anything that speaks OpenAI's chat API, and enter 
 Then enter its key, if it needs one, and the model's name. LM Studio and BlueBubbles both use port 1234, so change one of them if you
 run both.
 
+## Photos
+
+Some models can look at a photo somebody sends you and suggest replies that fit it. **This is off until you turn it on**, separately for
+each provider. Until then a photo is only the word `[Photo]` to the model.
+
+To turn it on, tick **Also send photos people send me** (or **Let it look at photos** for your own server) and save. Quick Reply first
+checks that the model can. If it can't, or you change to another model, photos stay off.
+
+| | How it checks |
+|---|---|
+| Your own server | Asks Ollama whether the model has vision, each time. `qwen3:1.7b` and the tuned `quick-reply` model don't. `qwen3-vl` does |
+| Everything else | Shows the model a made-up picture of two colours and asks which they are |
+
+> [!WARNING]
+> With a cloud model, **the photo goes to that company**. It can show faces, homes, documents or codes, and Quick Reply can't tell what's
+> in it. The people in it haven't agreed to that.
+
+What limits it:
+
+- Only the newest photo in the message you're answering goes, and with a cloud model only once you open that message. If you turn on
+  [descriptions](#photos-on-the-watch), so do the last 3 photos from others in a chat you open. Your own never do.
+- It's a smaller copy, made by BlueBubbles or your own message store, without the place and time it was taken.
+- Quick Reply doesn't keep it.
+- If a provider refuses a photo, it answers from the words alone, and gets no more photos until you save the settings or restart.
+
+Photos from iMessage, WhatsApp and Messenger work. GIFs, stickers, videos and Gmail attachments don't. Replies are still only text.
+
+### Photos on the watch
+
+In the Pebble app, open Quick Reply's settings and choose under **Photos** what the watch shows when somebody sends one:
+
+| | Shows | Who sees the photo |
+|---|---|---|
+| **Text only**, until you choose | Sam sent a photo | Nobody |
+| **Thumbnail** | The same, with a small picture below it | Only your own computer, phone and watch |
+| **Description** | Sam sent a photo: a dog on a beach | The model you use, so a company if it's theirs |
+
+A **thumbnail** comes a moment after the words, for the last 3 photos in a chat you open. It's good enough to recognise somebody, not
+to read a screenshot. It works with any model or none, and whether or not the model may look at photos.
+
+A **description** needs photos turned on for your model, as above. It comes when the model has looked, and the list of conversations shows
+it too. Each is one more call to the model, counted under **AI usage**. It can be wrong. A photo sent within two messages of one that looks
+like it holds a password or code isn't described.
+
+Both are kept in memory only, until the server restarts.
+
 ## See what it uses
 
 ![The AI usage page, with made-up figures](usage.jpg)
@@ -144,6 +194,8 @@ These can be set as environment variables instead. What's saved on the page wins
 | `QR_CLOUDFLARE_ACCOUNT` | The account ID |
 | `QR_CUSTOM_URL` | The other server's address |
 | `QR_AI_FACTS` | `1` to send what the calendar and weather say |
+| `QR_CLAUDE_PICTURES` | The model's name, to let it see photos. It has to match the model in use. The same for the other providers. Not checked first |
+| `OLLAMA_PICTURES` | The same for your own Ollama servers |
 | `QR_AI_LIMIT` | The most tokens in a month |
 | `OLLAMA_URLS`, `OLLAMA_MODEL` | Your own Ollama servers and model |
 

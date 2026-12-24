@@ -23,21 +23,23 @@ from datetime import date, datetime, timedelta, timezone
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler
 
 from nacl.bindings import crypto_secretbox, crypto_secretbox_open
 from nacl.signing import SigningKey
+from PIL import Image
 
 from quickreply.__main__ import Server, handler, run, begin
 from quickreply.demo import Demo
-from quickreply import admin, chats, cloud, desktop, pair, updates
-from quickreply.matrix import Archive, Bridge, Chats, Matrix
+from quickreply import admin, chats, cloud, desktop, guard, pair, pictures, thumbs, updates
+from quickreply.matrix import Archive, Bridge, Chats, Matrix, Room
 from quickreply.gmail import Gmail, body_text
 from quickreply.host import Host
 from quickreply.settings import Settings
 from quickreply.imessage import IMessage
-from quickreply.model import Message, Offline, Thread, Uncertain
+from quickreply.model import Message, Offline, Thread, Uncertain, told
 from quickreply.secure import Channel, _derive
 from quickreply.service import Service
 from quickreply.stats import Stats
@@ -895,6 +897,373 @@ class CloudModels(unittest.TestCase):
         self.assertEqual(stats.month("cloudflare")["neurons"], 15.5)
 
 
+PHOTO = base64.b64decode(pictures.two_colours()[0].base64)
+
+
+def photo_message(fetched, text="[Photo]", data=PHOTO):
+    return Message("1", text, 1, who="Sam", picture=lambda: fetched.append(1) or data)
+
+
+def colours_in(url):
+    """Looks at a test picture as a model would: its first row's outermost dots."""
+    data = base64.b64decode(url.partition("base64,")[2])
+    start = data.index(b"IDAT") + 4
+    row = zlib.decompress(data[start:start + int.from_bytes(data[start - 8:start - 4])])[1:769]
+    names = {v: k for k, v in pictures.COLOURS.items()}
+    return "%s, %s" % (names[tuple(row[:3])].title(), names[tuple(row[-3:])])
+
+
+def looks(asked):
+    """A model that can see."""
+    said = asked["body"]["messages"][-1]["content"]
+    if isinstance(said, list) and said[0]["text"] == pictures.TEST:
+        return 200, chat_answer(colours_in(said[1]["image_url"]["url"]))
+    return 200, chat_answer()
+
+
+class Secrets(unittest.TestCase):
+    place = CloudModels.place
+
+    def test_what_looks_like_one(self):
+        for text in ("The password is hunter2", "Your code is 482913", "OTP 482913, don't share it", "482 913 is your WhatsApp code", "G-482913 is your Google verification code",
+                     "Use 482913 to log in", "482913", "What's your PIN?", "the pin is 4821", "What\u2019s your pin?", "my card pin", "Can you send me the code?", "Gate code 4821",
+                     "Your code: A7X9Q2", "4111 1111 1111 1111", "Mein Passwort ist geheim", "Tu contrase\u00f1a", "\u9a8c\u8bc1\u7801 482913", "cvv 123", "Send me your seed phrase"):
+            self.assertTrue(guard.secret(text), text)
+        for text in ("Can you pin that photo up?", "See you at 1930", "It was 2019", "Can you review my code?", "The code won't compile", "Call me on 0400 111 222", "Postcode 3000",
+                     "It's $1200", "Dinner at 7:30?", "Pinned it!", "Dress code is casual", "Meet at 12 Smith St, 3000", "Sign in at the front desk by 9", "I paid 1,250.00",
+                     "Flight QF421 lands 18:45", "Bowling pins are heavy", "24/12/2026 works", "The zip code is 90210"):
+            self.assertFalse(guard.secret(text), text)
+
+    def sent(self, *rows):
+        """What goes to the model when these are said, each with whether it was Me."""
+        ask = cloud.Cloud(dict(self.place({"/chat": chat_answer()}), pictures=True))
+        self.fetched = []
+        ask("Sam", [Message(str(i), text, i, me, "" if me else "Sam", (lambda: self.fetched.append(1) or PHOTO) if "[Photo]" in text else None)
+                    for i, (me, text) in enumerate(rows)])
+        return json.dumps(self.seen[0]["body"]["messages"][-1]["content"]) if self.seen else None
+
+    def test_nobodys_goes_anywhere(self):
+        self.assertIsNone(self.sent((False, "Your code is 482913")))
+        self.assertIsNone(self.sent((False, "Your code is"), (False, "4829")))
+        self.assertIsNone(self.sent((False, "The password is below"), (False, "hunter2"), (False, "Got it?")))
+        mine = self.sent((True, "The password is hunter2"), (False, "Thanks! Are you home?"))
+        self.assertNotIn("hunter2", mine)
+        self.assertIn("Are you home?", mine)
+        older = self.sent((False, "The password is hunter2"), (True, "ok"), (False, "Hi"), (False, "You there?"), (False, "Are you home?"))
+        self.assertNotIn("hunter2", older)
+        self.assertIn("Are you home?", older)
+        asked = self.sent((False, "What's the wifi password?"), (True, "Tr0ub4dor"), (True, "Case matters"), (True, "Bring wine"), (False, "Will do. Is 7 ok?"))
+        self.assertNotIn("Tr0ub4dor", asked)
+        self.assertIn("Bring wine", asked)
+
+    def test_nor_do_photos_beside_one(self):
+        self.assertIn("Look", self.sent((True, "Send me a photo of your card PIN"), (False, "[Photo] Look")))
+        self.assertEqual(self.fetched, [])
+        self.sent((True, "Send me a photo of the dog"), (False, "[Photo] Look"))
+        self.assertEqual(self.fetched, [1])
+
+    def test_ollama_is_told_no_more(self):
+        seen = []
+        server, url = serve(fake({("GET", "/api/version"): {}, ("POST", "/api/chat"): {"message": {"content": "Yes\nNo\nMaybe"}}}, seen))
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        Ollama([url], "quick-reply:1.7b")("Sam", [Message("1", "The password is hunter2", 1, True), Message("2", "Thanks! Are you home?", 2, who="Sam")])
+        self.assertIn("Are you home?", json.dumps(seen[-1][2]))
+        self.assertNotIn("hunter2", json.dumps([s[2] for s in seen]))
+
+
+class Photos(unittest.TestCase):
+    place = CloudModels.place
+
+    def test_a_photo_is_not_even_fetched_unless_turned_on(self):
+        fetched = []
+        ask = cloud.Cloud(self.place({"/chat": chat_answer()}))
+        self.assertTrue(ask("Sam", [photo_message(fetched)]))
+        self.assertEqual((fetched, self.seen[0]["body"]["messages"][-1]["content"].count("[Photo]") > 0), ([], True))
+
+    def test_each_provider_gets_it_its_own_way(self):
+        place = dict(self.place({"/chat": chat_answer()}), pictures=True)
+        self.assertEqual(len(cloud.Cloud(place)("Sam", [photo_message([])])), 3)
+        words, photo = self.seen[0]["body"]["messages"][-1]["content"]
+        self.assertIn(pictures.ABOUT, words["text"])
+        self.assertEqual(photo["image_url"]["url"], "data:image/png;base64," + base64.b64encode(PHOTO).decode())
+        place = dict(self.place({"/messages": {"content": [{"type": "text", "text": "Nice\nWow\nWhere is it?"}], "usage": {}}}, "claude"), pictures=True)
+        self.assertEqual(cloud.Cloud(place)("Sam", [photo_message([])]), ["Nice", "Wow", "Where is it?"])
+        self.assertEqual(self.seen[0]["body"]["messages"][0]["content"][0]["source"],
+                         {"type": "base64", "media_type": "image/png", "data": base64.b64encode(PHOTO).decode()})
+
+    def test_only_the_newest_photo_being_answered_goes(self):
+        old, new, first = [], [], []
+        ask = cloud.Cloud(dict(self.place({"/chat": chat_answer()}), pictures=True))
+        ask("Sam", [photo_message(old), Message("2", "Nice", 2, True), photo_message(first), photo_message(new, "[Photo] Which one?")])
+        self.assertEqual((old, first, new), ([], [], [1]))
+        ask("Sam", [photo_message(old), Message("2", "my password is x", 2, who="Sam")])
+        self.assertEqual((old, len(self.seen)), ([], 1))
+
+    def test_a_photo_that_cannot_be_used_leaves_the_words(self):
+        ask = cloud.Cloud(dict(self.place({"/chat": chat_answer()}), pictures=True))
+        with contextlib.redirect_stdout(io.StringIO()):
+            for data in (b"<svg/>", PHOTO + b"0" * pictures.MOST_BYTES, None):
+                self.assertTrue(ask("Sam", [photo_message([], data=data)]))
+        self.assertTrue(all(isinstance(s["body"]["messages"][-1]["content"], str) for s in self.seen))
+
+    def test_a_model_that_refuses_one_gets_no_more(self):
+        def blind(asked):
+            return (400, {}) if isinstance(asked["body"]["messages"][-1]["content"], list) else (200, chat_answer())
+        notes, fetched = [], []
+        ask = cloud.Cloud(dict(self.place({"/chat": blind}), pictures=True), note=lambda text, bad: notes.append(text))
+        self.assertTrue(ask("Sam", [photo_message(fetched)]))
+        self.assertTrue(ask("Sam", [photo_message(fetched)]))
+        self.assertEqual((fetched, ask.pictures, len(notes), len(self.seen)), ([1], False, 1, 3))
+
+    def test_a_model_has_to_show_that_it_sees(self):
+        for answer, sees in ((looks, True), (chat_answer("I can't see pictures"), False), (lambda _: (404, {}), False), (lambda _: (400, {}), False)):
+            self.assertEqual(cloud.Cloud(self.place({"/chat": answer})).can_see(), sees)
+        with self.assertRaises(cloud.Refusal):
+            cloud.Cloud(self.place({"/chat": lambda _: (429, {})})).can_see()
+
+    def test_choosing_another_model_turns_it_off(self):
+        env = {"QR_CLAUDE_KEY": "k", "QR_CLAUDE_PICTURES": cloud.PROVIDERS["claude"]["model"]}
+        self.assertTrue(cloud.account(env, "claude")["pictures"])
+        self.assertFalse(cloud.account(dict(env, QR_CLAUDE_MODEL="other"), "claude")["pictures"])
+        for name in cloud.PROVIDERS:  # Off for all to begin with.
+            self.assertFalse(cloud.sees({}, name))
+            self.assertFalse(cloud.sees({"QR_%s_MODEL" % name.upper(): "m"}, name))
+
+    def ollama(self, model="eyes:2b", able=("completion", "vision"), pictures=True):
+        self.seen = []
+        answer = {"message": {"content": json.dumps({"nice": "Lovely!", "notice": "Great colours", "ask": "Where is that?"})}}
+        server, url = serve(fake({("GET", "/api/version"): {}, ("POST", "/api/show"): {"capabilities": list(able)}, ("POST", "/api/chat"): answer}, self.seen))
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return Ollama([url], model, pictures=pictures)
+
+    def test_ollama_shows_it_only_to_a_model_that_can_see(self):
+        self.assertEqual(self.ollama()("Sam", [photo_message([])]), ["Lovely!", "Great colours", "Where is that?"])
+        self.assertEqual(self.seen[-1][2]["messages"][-1]["images"], [base64.b64encode(PHOTO).decode()])
+        for how in ({"able": ["completion"]}, {"pictures": False}, {"model": "quick-reply:1.7b"}):
+            self.ollama(**how)("Sam", [photo_message([])])
+            self.assertNotIn("images", json.dumps([s[2] for s in self.seen]), how)
+
+    def test_where_photos_come_from(self):
+        """Always the smaller copy the service makes, never the original, which says where it was taken."""
+        asked = []
+
+        class Store(BaseHTTPRequestHandler):
+            kind = "image/png"
+
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                asked.append((self.path, self.headers.get("Authorization")))
+                self.send_response(200)
+                self.send_header("Content-Type", self.kind)
+                self.end_headers()
+                self.wfile.write(PHOTO)
+        server, url = serve(Store)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        im = IMessage(url, "secret")
+        im._names = {}
+        sent = {"guid": "m", "text": "\ufffc", "attachments": [{"guid": "at_0/A", "mimeType": "image/heic", "width": 4032, "height": 3024}]}
+        message = im._message(sent)
+        self.assertEqual((message.text, message.picture()), ("[Photo]", PHOTO))
+        self.assertEqual(asked[0][0], "/api/v1/attachment/at_0%2FA/download?height=960&password=secret")
+        Store.kind = "image/jpeg"
+        with self.assertRaises(ValueError):
+            message.picture()
+        for kind in ("image/gif", "video/mp4", None):
+            other = im._message({"guid": "m", "text": "", "attachments": [{"guid": "a", "mimeType": kind}]})
+            self.assertEqual((other.text, other.picture), ("[Attachment]", None))
+
+        matrix = Matrix.__new__(Matrix)
+        matrix._url, matrix._token, asked[:] = url, "token", []
+        room = Room(matrix._photo)
+
+        def take(address, kind="m.image"):
+            room.take({"type": "m.room.message", "event_id": address, "sender": "@whatsapp_1:quickreply.local", "origin_server_ts": 1000,
+                       "content": {"msgtype": kind, "body": "a.jpg", "url": address}})
+            return room.events[address].picture
+        self.assertEqual(take("mxc://quickreply.local/abc_1")(), PHOTO)
+        path, token = asked[0]
+        self.assertTrue(path.startswith("/_matrix/client/v1/media/thumbnail/quickreply.local/abc_1?"), path)
+        self.assertEqual(token, "Bearer token")
+        self.assertIsNone(take("mxc://quickreply.local/../../v3/account"))
+        self.assertIsNone(take("https://example.com/a.jpg"))
+        self.assertIsNone(take("mxc://quickreply.local/film", "m.video"))
+
+
+class Seer:
+    """A model that can look at photos."""
+
+    pictures = True
+
+    def __init__(self, says="a dog on a beach"):
+        self.says, self.looked, self.go = says, [], threading.Event()
+
+    def __call__(self, name, messages, why=None, count=True):
+        return []
+
+    def describe(self, message):
+        self.go.wait(5)
+        self.looked.append(message.id)
+        return self.says
+
+
+def photo(size=(1200, 900), kind="PNG", mode="RGB", colour="red"):
+    out = io.BytesIO()
+    Image.new(mode, size, colour).save(out, kind)
+    return out.getvalue()
+
+
+class Thumbnails(unittest.TestCase):
+    def test_small_and_in_the_watchs_colours(self):
+        noise = io.BytesIO()
+        Image.effect_noise((1200, 900), 200).convert("RGB").save(noise, "PNG")
+        for data in (photo(), photo(kind="JPEG"), photo((20, 1200)), photo(mode="RGBA", colour=(255, 0, 0, 90)), noise.getvalue()):
+            small = thumbs.thumbnail(data, 160, 120)
+            self.assertLessEqual(len(small), thumbs.MOST_BYTES)
+            self.assertEqual((small[24], small[25]), (4, 3), "should be 4 bits with a palette")
+            with Image.open(io.BytesIO(small)) as shown:
+                self.assertTrue(shown.width <= 160 and shown.height <= 120)
+                self.assertTrue(all(part in thumbs.SHADES for _, c in shown.convert("RGB").getcolors() for part in c))
+
+    def test_a_small_thing_keeps_its_colour(self):
+        scene = Image.new("RGB", (800, 600), (90, 160, 235))
+        scene.paste((215, 30, 30), (600, 450, 640, 490))
+        out = io.BytesIO()
+        scene.save(out, "PNG")
+        with Image.open(io.BytesIO(thumbs.thumbnail(out.getvalue(), 160, 120))) as shown:
+            r, g, b = shown.convert("RGB").getpixel((124, 94))
+        self.assertTrue(r >= 170 and g <= 85 and b <= 85, (r, g, b))
+
+    def test_what_isnt_a_photo(self):
+        gif = io.BytesIO()
+        Image.new("RGB", (9, 9)).save(gif, "GIF")
+        for data in (b"", b"<html>", gif.getvalue(), photo()[:200], photo((6000, 6000))):
+            with self.assertRaises((ValueError, OSError)):
+                thumbs.thumbnail(data, 160, 120)
+
+    def test_the_watch_asks_for_one(self):
+        fetched = []
+        def fetch():
+            fetched.append(1)
+            return photo()
+        demo = Demo()
+        demo._data = {"sam": ("Sam Lee", [Message("a", "Hi", 1, who="Sam"), Message("b", "[Photo]", 2, who="Sam", picture=fetch),
+                                          Message("c", "[Photo]", 3, who="Sam", picture=lambda: b"nonsense")])}
+        service = Service([demo], lambda *a, **k: self.fail("No model should be asked"), [])
+        self.addCleanup(service.stop)
+        sam = demo.threads()[0].id
+        ask = lambda **r: run(service, dict({"op": "thumbnail", "id": sam, "width": 144, "height": 110}, **r))
+        status, answer = ask(message="b")
+        self.assertEqual((status, base64.b64decode(answer["png"])[:4]), (200, b"\x89PNG"))
+        ask(message="b")
+        self.assertEqual(fetched, [1])
+        for message in ("a", "c", "nobody"):
+            self.assertEqual(ask(message=message), (200, {"png": ""}))
+        self.assertEqual(ask(message="b", width="wide")[0], 400)
+        self.assertEqual([m["photo"] for m in run(service, {"op": "messages", "id": sam})[1]["messages"]], [False, True, True])
+
+
+class PhotosOnTheWatch(unittest.TestCase):
+    def start(self, *messages, model=None, group=False):
+        demo, now = Demo(), int(time.time())
+        demo._data = {"sam": ("Hike" if group else "Sam Lee", [
+            Message("m%d" % i, text, now - 60 + i, me, "" if me else "Sam", picture=(lambda: PHOTO) if "[Photo]" in text else None)
+            for i, (me, text) in enumerate(messages)])}
+        if group:
+            listed = demo.threads
+            demo.threads = lambda: [setattr(t, "group", True) or t for t in listed()]
+        self.model = model
+        service = Service([demo], model)
+        self.addCleanup(service.stop)
+        return lambda op, **more: run(service, dict({"op": op, "id": demo.threads()[0].id, "seen": []}, **more))[1]
+
+    def test_it_says_who_sent_what(self):
+        self.assertEqual(told("[Photo]", "Sam"), "Sam sent a photo")
+        self.assertEqual(told("[Photo] Look!", "Sam", "a dog"), "Sam sent a photo: a dog\nLook!")
+        self.assertEqual((told("[Voice message]", "You"), told("[Attachment]", "")), ("You sent a voice message", "Sent an attachment"))
+        self.assertIsNone(told("See the [Photo] I sent", "Sam"))
+        ask = self.start((True, "[Photo]"), (False, "Nice"), (False, "[Photo] Look!"))
+        self.assertEqual([m["text"] for m in ask("messages")["messages"]], ["You sent a photo", "Nice", "Sam sent a photo\nLook!"])
+        self.assertEqual(ask("threads")["threads"][0]["preview"], "Sam sent a photo \u00b7 Look!")
+        newest = ask("newest")["thread"]
+        self.assertEqual((newest["text"], newest["note"]), ("Sam sent a photo\nLook!", "Sam sent a photo"))
+        self.assertEqual([m["note"] for m in ask("messages")["messages"]], ["You sent a photo", "", "Sam sent a photo"])
+        group = self.start((False, "[Photo]"), group=True)
+        self.assertEqual(group("newest")["thread"]["text"], "Sam sent a photo")
+        self.assertEqual(self.start((False, "Hi"), group=True)("newest")["thread"]["text"], "Sam: Hi")
+        self.assertEqual(self.start((True, "Hi"))("threads")["threads"][0]["preview"], "You: Hi")
+
+    def test_a_description_follows_when_wanted(self):
+        ask = self.start((False, "[Photo]"), model=Seer())
+        first = ask("newest", describe=True)["thread"]
+        self.assertEqual((first["text"], first["describing"]), ("Sam sent a photo", True))  # Doesn't wait for the model.
+        self.model.go.set()
+        later = ask("described", describe=True)
+        self.assertEqual([(m["id"], m["text"]) for m in later["messages"]], [(first["message"], "Sam sent a photo: a dog on a beach")])
+        self.assertEqual((later["describing"], ask("messages", describe=True)["describing"]), (False, False))
+        self.assertEqual(ask("threads", describe=True)["threads"][0]["preview"], "Sam sent a photo: a dog on a beach")
+        self.assertEqual(ask("messages")["messages"][0]["text"], "Sam sent a photo")  # Turned off again.
+        self.assertEqual(self.model.looked, ["m0"])  # Once is enough.
+
+    def test_nothing_is_looked_at_unless_wanted_and_allowed(self):
+        photos = ((False, "[Photo]"),)
+        for how, describe in ((Seer(), False), (mock.Mock(pictures=False), True), (None, True), (lambda n, m: [], True)):
+            ask = self.start(*photos, model=how)
+            if isinstance(how, Seer):
+                how.go.set()
+            self.assertEqual((ask("described", describe=describe)["messages"][0]["text"], ask("newest", describe=describe)["thread"]["describing"]),
+                             ("Sam sent a photo", False))
+            self.assertEqual(ask("threads")["photos"], isinstance(how, Seer))
+            if isinstance(how, Seer):
+                self.assertEqual(how.looked, [])
+
+    def test_only_the_last_few_from_others_and_none_beside_a_password(self):
+        ask = self.start(*[(False, "[Photo]")] * 5, (True, "[Photo]"), model=Seer())
+        self.model.go.set()
+        ask("described", describe=True)
+        self.assertEqual(sorted(self.model.looked), ["m2", "m3", "m4"])
+        for beside in (((False, "[Photo]"), (False, "The password is in it")), ((True, "Send me your card PIN"), (False, "[Photo]"))):
+            ask = self.start(*beside, model=Seer())
+            self.model.go.set()
+            ask("newest", describe=True)
+            self.assertIn("Sam sent a photo", [m["text"] for m in ask("described", describe=True)["messages"]])
+            self.assertEqual(self.model.looked, [])
+
+    def test_no_description_leaves_the_plain_words(self):
+        ask = self.start((False, "[Photo]"), model=Seer(""))
+        self.model.go.set()
+        self.assertEqual(ask("described", describe=True)["messages"][0]["text"], "Sam sent a photo")
+
+    def test_descriptions_are_tidied(self):
+        for said, kept in (('"A dog on a beach."', "a dog on a beach"), ("This photo shows two  cats\nasleep", "two cats asleep"), ("Paris at night", "Paris at night"),
+                           ("I'm sorry, I can't help with that", ""), ("I can\u2019t see it", ""), ("", ""), ("Screenshot of a train ticket", "Screenshot of a train ticket")):
+            self.assertEqual(pictures.tidy(said), kept)
+        self.assertLessEqual(len(pictures.tidy("word " * 100)), 160)
+
+    def test_models_describe_and_only_what_it_used_is_counted(self):
+        stats = Stats()
+        place = dict(CloudModels.place(self, {"/chat": chat_answer("A dog on a beach.")}), pictures=True)
+        ask = cloud.Cloud(place, stats=stats)
+        self.assertEqual(ask.describe(photo_message([])), "a dog on a beach")
+        month = stats.month("custom")
+        self.assertEqual((month["n"], month["failed"], month["calls"], month["in"], month["out"]), (0, 0, 1, 200, 20))
+        self.assertEqual((cloud.Cloud(place, stats=stats, limit=100).describe(photo_message([])), len(self.seen)), ("", 1))  # Used up.
+        self.assertEqual((cloud.Cloud(dict(place, pictures=False)).describe(photo_message([])), len(self.seen)), ("", 1))
+        blind = cloud.Cloud(dict(CloudModels.place(self, {"/chat": lambda _: (400, {})}), pictures=True))
+        self.assertEqual((blind.describe(photo_message([])), blind.pictures), ("", False))
+
+        answer = {"message": {"content": json.dumps({"description": "Two cats asleep"})}}
+        for able, said in ((["vision"], "two cats asleep"), ([], "")):
+            server, url = serve(fake({("POST", "/api/show"): {"capabilities": able}, ("POST", "/api/chat"): answer}, []))
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            self.assertEqual(Ollama([url], "eyes:2b", pictures=True).describe(photo_message([])), said)
+
+
 class Numbers(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -1374,6 +1743,39 @@ class ManagementPage(unittest.TestCase):
         state = self.call("forget_ai", {"name": "openai"})[1]
         self.assertFalse(state["ai"]["providers"]["openai"]["saved"])
         self.assertEqual(state["ai"]["kind"], "custom")
+
+    def test_photos_are_off_until_asked_for_and_the_model_can_see(self):
+        self.sign_in()
+        seen = []
+        server, url = serve(provider({"/sees/chat": looks, "/blind/chat": chat_answer()}, seen))
+        self.addCleanup(server.shutdown)
+
+        def save(way, **more):
+            state = self.call("save_ai", dict({"name": "custom", "url": url + way, "model": "m"}, **more))[1]
+            return state["ai"]["providers"]["custom"]["pictures"], self.host.service.suggester.pictures, state["message"]
+        self.assertEqual(save("/sees")[:2], (False, False))
+        self.assertNotIn("image_url", json.dumps([s["body"] for s in seen]))
+        on = save("/sees", pictures=True)
+        self.assertEqual(on[:2], (True, True))
+        self.assertIn("can look at photos", on[2])
+        off = save("/blind", pictures=True)  # Another server, though the model has the same name.
+        self.assertEqual(off[:2], (False, False))
+        self.assertIn("Photos stay off", off[2])
+
+    def test_photos_with_ollama_depend_on_the_model(self):
+        self.sign_in()
+        able = ["completion", "vision"]
+        server, url = serve(fake({("POST", "/api/show"): {"capabilities": able}, ("GET", "/api/tags"): {"models": []}}, []))
+        self.addCleanup(server.shutdown)
+        asked = {"servers": url, "model": "eyes:2b"}
+        self.assertFalse(self.call("save_model", asked)[1]["ai"]["pictures"])
+        self.assertTrue(self.call("save_model", dict(asked, pictures=True))[1]["ai"]["pictures"])
+        self.settings.save({"OLLAMA_MODEL": "other"})
+        self.assertFalse(self.call("state")[1]["ai"]["pictures"])
+        able.remove("vision")
+        state = self.call("save_model", dict(asked, pictures=True))[1]
+        self.assertFalse(state["ai"]["pictures"])
+        self.assertIn("Photos stay off", state["message"])
 
     def test_a_saved_key_is_not_sent_to_a_new_address(self):
         self.sign_in()

@@ -45,8 +45,11 @@ Then, for all of them:
 - **Suggests replies that fit.** An AI model reads the message and offers three. It can run on your own computer, or come from Claude,
   ChatGPT, Gemini, Cloudflare and others. It's optional.
 - **Takes dictation**, using the watch's own.
+- **Shows photos** as a small picture, or as a description from an AI model that can look at them. Both are off until you choose one.
+  [More](docs/models.md#photos)
 - **Keeps messages private.** Everything between phone and computer is encrypted. Messages aren't stored, except that WhatsApp and
-  Messenger, if you add them, keep the last 7 days. If you choose a cloud model, messages you open are sent to that company.
+  Messenger, if you add them, keep the last 7 days. If you choose a cloud model, messages you open are sent to that company, and
+  photos only if you turn that on.
 - **Shows what the AI uses.** Response times, tokens, and how much of your plan is Quick Reply.
 - **Works by touch or buttons.** Scroll, tap and swipe on the Time 2 and Round 2, or use the buttons on any of them.
 - **Updates as you like.** It installs new versions by itself, tells you about them, or doesn't check. [More](docs/updates.md)

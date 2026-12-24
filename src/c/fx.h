@@ -26,7 +26,14 @@ void fx_stop(Fx *fx);
 
 static inline int fx_mix(int from, int to, int p) { return from + (to - from) * p / 1000; }
 
+// Milliseconds that only ever go up, for what goes on until something arrives. Only differences mean anything, and only
+// while it's asked at least once a second.
+int fx_clock(void);
+// How long to leave between frames when the last one took `cost` to draw. A slow watch then shows fewer of them, and
+// always has time left for its buttons and messages.
+#define FX_FRAME_MS(cost) (30 + (cost))
+
 // Three dots that pop in one after another, then bob in turn. Call again with the next phase about
 // every 90 ms. The first dot comes at phase 1, and nothing is drawn before it.
 void fx_dots(GContext *ctx, GPoint center, GColor color, int phase);
-#define FX_DOTS_MS (90 * FX_SLOW)
+#define FX_DOTS_MS 90

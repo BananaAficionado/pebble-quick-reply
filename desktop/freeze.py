@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as work:
         "--paths", str(SOURCE), "--specpath", str(work), "--workpath", str(work / "work"), "--distpath", str(work / "dist"),
         "--collect-submodules", "quickreply", "--hidden-import", "_cffi_backend", "--add-data", "%s:quickreply/static" % (SOURCE / "quickreply" / "static"),
         "--collect-data", "certifi", "--collect-data", "tzdata", "--collect-data", "icalendar",
-        "--exclude-module", "tkinter", "--exclude-module", "PIL", str(work / "start.py")], check=True)
+        "--exclude-module", "tkinter", str(work / "start.py")], check=True)
     out = HERE / "server"
     shutil.rmtree(out, ignore_errors=True)
     # Links would be copied into the app as whole files, so only what they point at goes.

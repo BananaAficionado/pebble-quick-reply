@@ -6,7 +6,7 @@
 Look g_look;
 
 // 0 for black to 18 for white, as bright as the eye takes it to be.
-static int brightness(GColor c) { return 2 * c.r + 3 * c.g + c.b; }
+int brightness(GColor c) { return 2 * c.r + 3 * c.g + c.b; }
 
 static void work_out(bool dark, GColor accent) {
   g_look.accent = accent;

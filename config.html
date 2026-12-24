@@ -16,11 +16,11 @@
   section > :last-child { margin-bottom: 0; } .dim { color: var(--dim); font-size: 15px; } a { color: var(--blue); } code { font-size: 15px; }
   label { display: block; margin-bottom: 6px; font-weight: 600; }
   input { width: 100%; padding: 12px; font: inherit; color: inherit; background: var(--page); border: 1px solid var(--edge); border-radius: 6px; }
-  input[type=checkbox] { width: 22px; height: 22px; margin: 0 8px 0 0; vertical-align: -5px; accent-color: var(--blue); }
+  input[type=checkbox], input[type=radio] { width: 22px; height: 22px; margin: 0 8px 0 0; vertical-align: -5px; accent-color: var(--blue); }
   button, .button { display: block; width: 100%; margin: 12px 0 0; padding: 13px; font: inherit; font-weight: 600; text-align: center; text-decoration: none; color: var(--on-blue); background: var(--blue); border: 0; border-radius: 6px; }
   button:disabled { opacity: .45; } .button { margin: 4px 0 12px; } :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
   summary { padding: 10px 0; font-weight: 600; } details { margin-top: 8px; }
-  #status, #tested { margin: 12px 0 0; } #status:empty, #paired:empty, #tested:empty { display: none; }
+  #status, #tested { margin: 12px 0 0; } #status:empty, #paired:empty, #tested:empty, #photos:empty { display: none; }
   #accents { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; }
   #accents button { width: 44px; height: 44px; margin: 0; padding: 0; border: 1px solid var(--edge); border-radius: 50%; }
   #accents button[aria-checked=true] { outline: 3px solid var(--text); outline-offset: 2px; }
@@ -64,6 +64,17 @@
   <h3>WhatsApp</h3>
   <label><input id="archived" type="checkbox" disabled> Show archived chats</label>
   <p class="dim">Off leaves them out of the watch, even when a new message arrives. They stay archived in WhatsApp either way.</p>
+</section>
+<section>
+  <h2>Photos</h2>
+  <p class="dim">What the watch shows when somebody sends one.</p>
+  <label><input name="photo" type="radio" value="text" disabled> Text only</label>
+  <p class="dim">“Sam sent a photo”.</p>
+  <label><input name="photo" type="radio" value="thumbnail" disabled> Thumbnail</label>
+  <p class="dim">The same, with a small picture. Good enough to recognise somebody, not to read a screenshot. It comes from your own computer, and no AI sees it.</p>
+  <label><input name="photo" type="radio" value="describe" disabled> Description</label>
+  <p class="dim">Such as “Sam sent a photo: a dog on a beach”. The AI model you chose on your computer looks at the photo, and at the last 3 in a chat you open. If that’s a company’s model, those photos go to that company.</p>
+  <p id="photos" class="dim"></p>
 </section>
 <section>
   <h2>Look</h2>
@@ -177,6 +188,13 @@
   });
   $('dark').onchange = sendLook;
   $('archived').onchange = function () { Pebble.sendMessage('pkjs', { type: 'archived', on: $('archived').checked }); };
+  var photos;  // Whether the computer lets its model look at them. Unknown until it has been asked.
+  var modes = [].slice.call(document.getElementsByName('photo'));
+  var picked = function () { return modes.filter(function (r) { return r.checked; }).map(function (r) { return r.value; })[0]; };
+  var sayPhotos = function () {
+    $('photos').textContent = picked() === 'describe' && !photos ? 'Nothing is described yet: photos are off on your computer. In Quick Reply there, open Suggestions and turn on photos. That needs a model that can look at them.' : '';
+  };
+  modes.forEach(function (r) { r.onchange = function () { Pebble.sendMessage('pkjs', { type: 'photoMode', mode: picked() }); sayPhotos(); }; });
   Pebble.addEventListener('ready', function (e) {
     if (e.target !== 'pkjs') return;
     Pebble.sendMessage('pkjs', { type: 'load' }).then(function (s) {
@@ -186,6 +204,9 @@
       $('test').disabled = !s.url;
       $('archived').checked = !!s.archived;
       $('archived').disabled = false;
+      modes.forEach(function (r) { r.checked = r.value === s.photoMode; r.disabled = false; });
+      photos = s.photos;
+      sayPhotos();
       if (s.look) {
         $('dark').checked = s.look.dark;
         $('dark').disabled = false;

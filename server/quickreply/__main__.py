@@ -1,9 +1,11 @@
+import base64
 import os
 import secrets
 import signal
 import socketserver
 import sys
 import threading
+from concurrent.futures import wait
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import admin, pair, updates
@@ -18,27 +20,51 @@ REFUSED = {"unreadable": "Refused a phone with the wrong pairing code",
            "repeated": "Refused a repeated request"}
 
 
+def said(service, thread, message, describe):
+    """A message's text. For a photo that starts with a note about it, which nobody wrote, so that's also given apart."""
+    text = service.shown(thread, message, describe)
+    return {"text": text, "note": "" if text == message.text else text.partition("\n")[0]}
+
+
 def run(service, request):
     """One decrypted request in, (status, body) out."""
-    op, archived = request.get("op"), request.get("archived") is True  # The phone's own setting.
+    # The phone's own settings.
+    op, archived, describe = request.get("op"), request.get("archived") is True, request.get("describe") is True
     try:
         if op == "threads":
             threads, offline = service.threads()
-            return 200, {"offline": offline, "canned": service.canned,
-                         "threads": [row(service, t) for t in threads if archived or not t.archived][:20]}
+            return 200, {"offline": offline, "canned": service.canned, "photos": service.sees,
+                         "threads": [row(service, t, describe) for t in threads if archived or not t.archived][:20]}
         if op == "newest":
             seen = [str(s) for s in request.get("seen") or []][-50:]
             if request.get("opened"):
                 service.opened()
             thread, message = service.newest(seen, min(float(request.get("wait", 0)), 20), archived=archived)
-            return 200, {"canned": service.canned, "thread": thread and dict(
-                row(service, thread), text=message.text if not thread.group or not message.who
-                else "%s: %s" % (message.who, message.text), who=message.who)}
+            if not thread:
+                return 200, {"canned": service.canned, "photos": service.sees, "thread": None}
+            # Shown at once. The phone asks again for what the photo shows, as that can take a while.
+            looking = bool(describe and message.picture) and any(
+                not job.done() for job in service.look(thread, service.messages(thread), message.id))
+            words = said(service, thread, message, describe)
+            if not words["note"] and thread.group and message.who:
+                words["text"] = "%s: %s" % (message.who, message.text)
+            return 200, {"canned": service.canned, "photos": service.sees, "thread": dict(
+                row(service, thread, describe), **words, who=message.who, message=message.id, photo=bool(message.picture), describing=looking)}
         thread = service.thread(str(request.get("id")))
-        if op == "messages":
-            service.mark_read(thread)
-            return 200, {"messages": [{"me": m.me, "who": m.who, "text": m.text, "ts": m.ts}
-                                      for m in service.messages(thread)]}
+        if op in ("messages", "described"):
+            messages, looking = service.messages(thread), []
+            if op == "messages":
+                service.mark_read(thread)
+            if describe:
+                looking = service.look(thread, messages)
+            if op == "described":
+                wait(looking, timeout=40)
+            return 200, {"describing": any(not job.done() for job in looking),
+                         "messages": [{"id": m.id, "me": m.me, "who": m.who, "ts": m.ts, "photo": bool(m.picture), **said(service, thread, m, describe)}
+                                      for m in messages]}
+        if op == "thumbnail":
+            small = service.thumbnail(thread, str(request.get("message")), int(request.get("width")), int(request.get("height")))
+            return 200, {"png": base64.b64encode(small).decode()}
         if op == "suggestions":
             return 200, {"suggestions": service.suggestions(thread)}
         if op == "reply":
@@ -64,9 +90,9 @@ def locate(host, request):
     return 200, {}
 
 
-def row(service, t):
+def row(service, t, describe=False):
     return {"id": t.id, "service": t.service, "name": t.name, "key": t.key,
-            "preview": ("You: " if t.last_me else "") + t.preview,
+            "preview": service.preview(t, describe),
             "ts": t.ts, "unread": service.unread(t), "canReply": t.can_reply}
 
 

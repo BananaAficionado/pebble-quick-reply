@@ -9,6 +9,7 @@ import urllib.request
 import uuid
 
 from .model import Message, Offline, Thread, Uncertain
+from .pictures import LONGEST, MOST_BYTES
 
 PAGE = 1000  # The most BlueBubbles gives at once.
 LATEST = 15  # As many as the watch lists.
@@ -62,14 +63,30 @@ class IMessage:
             self._names = names
         return self._names.get(_key(address), address)
 
+    def _photo(self, attachment):
+        """A smaller copy that BlueBubbles makes, which leaves out where and when it was taken."""
+        wide, high = int(attachment.get("width") or 0), int(attachment.get("height") or 0)
+        height = max(1, min(high, high * LONGEST // max(wide, high))) if wide and high else LONGEST
+        url = "%s/api/v1/attachment/%s/download?%s" % (self._url, urllib.parse.quote(attachment["guid"], safe=""),
+                                                       urllib.parse.urlencode({"height": height, "password": self._password}))
+        with urllib.request.urlopen(url, timeout=15) as r:
+            if r.headers.get_content_type() != "image/png":
+                raise ValueError("not a smaller copy")  # The original says where it was taken.
+            return r.read(MOST_BYTES + 1)
+
     def _message(self, m):
-        text = (m.get("text") or "").replace("\ufffc", "").strip()
+        said = m.get("text") or ""
+        text = said.replace("\ufffc", "").strip()
+        # A GIF comes as it is, not as a smaller copy.
+        photos = [a for a in m.get("attachments") or [] if a.get("guid") and str(a.get("mimeType") or "").startswith("image/")
+                  and a["mimeType"] != "image/gif" and not a.get("isSticker")]
         if not text:
-            text = "[Attachment]" if m.get("attachments") else "[Message]"
+            text = "[Photo]" if photos else "[Attachment]" if m.get("attachments") or "\ufffc" in said else "[Message]"
         handle = (m.get("handle") or {}).get("address", "")
         me = bool(m.get("isFromMe"))
         return Message(m["guid"], text, int((m.get("dateCreated") or 0) / 1000), me,
-                       "" if me or not handle else self._name(handle).split()[0])
+                       "" if me or not handle else self._name(handle).split()[0],
+                       (lambda: self._photo(photos[-1])) if photos else None)
 
     def threads(self):
         # BlueBubbles sorts only within each page, so every page is needed to find the latest chats.
@@ -85,7 +102,7 @@ class IMessage:
             people = [self._name(p["address"]) for p in chat.get("participants") or []]
             name = chat.get("displayName") or ", ".join(people) or chat.get("chatIdentifier", "?")
             m = self._message(last)
-            out.append(Thread(self.name, chat["guid"], name, m.text, m.ts, m.id, m.me,
+            out.append(Thread(self.name, chat["guid"], name, m.text, m.ts, m.id, m.me, m.who,
                               unread=not m.me and not last.get("dateRead"), group=len(people) > 1))
         return out
 

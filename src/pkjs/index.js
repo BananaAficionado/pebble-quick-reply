@@ -33,6 +33,16 @@ function look() {
 // Archived WhatsApp chats are left out unless this is on.
 function archived() { return !!stored('settings', {}).archived; }
 
+// What to show for a photo: "text" for only who sent it, "describe" for what it shows, which needs a model that may
+// look at photos, on the computer, or "thumbnail" for a small picture.
+function photoMode() { return stored('settings', {}).photoMode || 'text'; }
+function describe() { return photoMode() === 'describe'; }
+
+// Remembers whether the computer lets its model look at photos, for the settings page to say so.
+function heard(r) {
+  if (typeof r.photos === 'boolean' && r.photos !== stored('settings', {}).photos) save({ photos: r.photos });
+}
+
 function sendLook() {
   send({ CMD: 'look', SEQ: 0, ID: '', DATA: pack([[look().dark ? '1' : '0', String(parseInt(look().accent, 16) || 0)]]) });
 }
@@ -129,15 +139,59 @@ function sendCanned(canned) {
 
 function seen() { return stored('seen', []); }
 
+// Asks again once the server is still looking at a photo. Without an answer, "sent a photo" stays.
+function described(id, done) {
+  request({ op: 'described', id: id, describe: true }, 50000, function (error, r) {
+    if (!error) done(r.messages);
+  });
+}
+
+function fromBase64(text) {
+  var letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', out = [], held = 0, bits = 0;
+  for (var i = 0; i < text.length; i++) {
+    var value = letters.indexOf(text[i]);
+    if (value < 0) continue;
+    held = (held << 6 | value) & 0xffff;
+    bits += 6;
+    if (bits >= 8) { bits -= 8; out.push(held >> bits & 255); }
+  }
+  return out;
+}
+
+// The most room each watch has for one: see NOTE_PAD in src/c/ui.h.
+var ROOM = { basalt: [100, 76], emery: [144, 110], gabbro: [160, 120] };
+function room() {
+  var watch = Pebble.getActiveWatchInfo && Pebble.getActiveWatchInfo();
+  return ROOM[watch && watch.platform] || ROOM.basalt;
+}
+
+// Fetches small pictures one after another. Each wanted one is [message ID, the number the watch knows it by].
+function thumbnails(seq, id, wanted) {
+  if (!wanted.length) return;
+  request({ op: 'thumbnail', id: id, message: wanted[0][0], width: room()[0], height: room()[1] }, 30000, function (error, r) {
+    if (!error && r.png) send({ CMD: 'thumb', SEQ: seq, ID: id, DATA: String(wanted[0][1]), IMAGE: fromBase64(r.png) });
+    thumbnails(seq, id, wanted.slice(1));
+  });
+}
+
+// What somebody wrote, without the note about a photo that comes before it.
+function words(m) { return m.note ? m.text.slice(m.note.length) : m.text; }
+
+function popupRow(t, number, m) {
+  return pack([[t.id, t.service, clean(t.name, 40), clean(words(m), 700), ago(t.ts), t.canReply ? '1' : '0',
+                t.ts < newestShown ? '1' : '0', clean(m.note || '', 200), String(number)]]);
+}
+
 // Shows the latest message as a popup, then keeps watching for more while the popup is open.
 function watchForNew(seq, wait) {
-  request({ op: 'newest', seen: seen(), wait: wait, opened: !popupShown, archived: archived() }, (wait + 25) * 1000, function (error, r) {
+  request({ op: 'newest', seen: seen(), wait: wait, opened: !popupShown, archived: archived(), describe: describe() }, (wait + 25) * 1000, function (error, r) {
     // Tailscale or the phone's network may still be waking up.
     if ((error === UNREACHABLE || error === UNREACHABLE_ONLINE) && !popupShown && ++openTries < 5) {
       return setTimeout(function () { watchForNew(seq, wait); }, 700 * openTries);
     }
     if (error) return answer('popup', seq, '', error);
     locate(r.locate);
+    heard(r);
     var t = r.thread;
     if (!t) {
       // The settings page needs the app running, so it isn't told to close while that's open.
@@ -148,14 +202,20 @@ function watchForNew(seq, wait) {
     localStorage.setItem('seen', JSON.stringify(seen().concat(t.key).slice(-50)));
     if (!popupShown) sendCanned(r.canned);
     popupShown = true;
-    answer('popup', seq, t.id, null, pack([[t.id, t.service, clean(t.name, 40), clean(t.text, 700),
-                                            ago(t.ts), t.canReply ? '1' : '0',
-                                            t.ts < newestShown ? '1' : '0']]));
+    var number = ++popups;
+    answer('popup', seq, t.id, null, popupRow(t, number, t));
+    if (t.photo && photoMode() === 'thumbnail') thumbnails(seq, t.id, [[t.message, number]]);
+    if (t.describing) described(t.id, function (messages) {
+      messages.forEach(function (m) {
+        if (m.id === t.message && m.text !== t.text) answer('described', seq, t.id, null, popupRow(t, number, m));
+      });
+    });
     newestShown = Math.max(newestShown, t.ts);
     watchForNew(seq, 20);
   });
 }
 var popupShown = false;
+var popups = 0;  // Numbers each one and each photo, so the watch knows which a description or picture is for.
 var watching = false;  // Opened by the phone, so new messages already come up by themselves.
 var settingsUntil = 0;
 
@@ -189,9 +249,10 @@ var commands = {
   },
   threads: function (seq) {
     if (!isPaired()) return needsSetup(seq);
-    request({ op: 'threads', archived: archived() }, 25000, function (error, r) {
+    request({ op: 'threads', archived: archived(), describe: describe() }, 25000, function (error, r) {
       if (error) return answer('threads', seq, '', error);
       locate(r.locate);
+      heard(r);
       var rows = r.threads.slice(0, 15).map(function (t) {
         return [t.id, t.service, clean(t.name, 40), clean(t.preview, 60).replace(/\n/g, ' '), ago(t.ts),
                 t.unread ? '1' : '0', t.canReply ? '1' : '0'];
@@ -205,11 +266,21 @@ var commands = {
     });
   },
   messages: function (seq, id) {
-    request({ op: 'messages', id: id }, 25000, function (error, r) {
-      if (error) return answer('messages', seq, id, error);
-      answer('messages', seq, id, null, pack(r.messages.slice(-10).map(function (m) {
-        return [m.me ? '1' : '0', clean(m.who, 20), clean(m.text, 500), ago(m.ts)];
+    function show(messages) {
+      var wanted = [];
+      messages = messages.slice(-10);
+      // The watch keeps the last 3.
+      if (photoMode() === 'thumbnail') wanted = messages.filter(function (m) { return m.photo; }).slice(-3).map(function (m) { return [m.id, ++popups]; });
+      answer('messages', seq, id, null, pack(messages.map(function (m) {
+        var mine = wanted.filter(function (w) { return w[0] === m.id; })[0];
+        return [m.me ? '1' : '0', clean(m.who, 20), clean(words(m), 500), ago(m.ts), clean(m.note || '', 200), mine ? String(mine[1]) : ''];
       }), true));
+      thumbnails(seq, id, wanted.reverse());
+    }
+    request({ op: 'messages', id: id, describe: describe() }, 25000, function (error, r) {
+      if (error) return answer('messages', seq, id, error);
+      show(r.messages);
+      if (r.describing) described(id, show);
     });
   },
   suggest: function (seq, id) {
@@ -250,7 +321,7 @@ Pebble.addEventListener('configmessage', function (e) {
   var m = e.data || {};
   var s = settings();
   settingsUntil = Date.now() + 5 * 60000;
-  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look(), archived: archived() });
+  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look(), archived: archived(), photoMode: photoMode(), photos: stored('settings', {}).photos });
   if (m.type === 'look') {
     save({ look: { dark: !!m.dark, accent: String(m.accent) } });
     sendLook();
@@ -258,6 +329,10 @@ Pebble.addEventListener('configmessage', function (e) {
   }
   if (m.type === 'archived') {
     save({ archived: !!m.on });
+    return e.respond({});
+  }
+  if (m.type === 'photoMode') {
+    save({ photoMode: String(m.mode) });
     return e.respond({});
   }
   if (m.type === 'test') {
@@ -272,6 +347,7 @@ Pebble.addEventListener('configmessage', function (e) {
   if (!code) return e.respond({ message: "That isn't a whole pairing code. Copy all of it, from the address to the end." });
   save({ url: (/^https/i.test(code[1]) ? 'https://' : 'http://') + code[2], key: code[3].toLowerCase() });
   request({ op: 'threads' }, 20000, function (error, r) {
+    if (!error) heard(r);
     if (!error && toldSetup) {
       toldSetup = false;
       send({ CMD: 'ready', SEQ: 0, ID: '' });  // The watch starts afresh.

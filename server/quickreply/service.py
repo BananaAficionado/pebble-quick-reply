@@ -6,7 +6,10 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 
-from .model import Message, Offline, Uncertain
+from . import guard
+from .model import Message, Offline, Uncertain, told
+from .pictures import MOST_DESCRIBED
+from .thumbs import thumbnail
 
 REHEARSAL = ("Can you pick up milk on the way home?", "I didn't get the job", "Did you want the red one or the blue one?",
              "What time does it start?", "I got the job!", "How was your weekend?", "Running ten minutes late",
@@ -29,6 +32,10 @@ class Service:
         self._read = {}  # What had been said in each conversation when a watch last opened it.
         self._readers = ThreadPoolExecutor(8)
         self._model = ThreadPoolExecutor(1)
+        self._looker = ThreadPoolExecutor(2)
+        self._descriptions = OrderedDict()  # What photos show. In memory only, as messages are.
+        self._thumbs, self._shrinking = OrderedDict(), threading.Lock()
+        self._latest = {}  # The last message of each conversation that was read, which can say more than the list does.
         self._stopped = threading.Event()
         self.errors = {}  # What is wrong with each connector that isn't answering.
 
@@ -45,6 +52,7 @@ class Service:
         self._stopped.set()
         self._readers.shutdown(wait=False)
         self._model.shutdown(wait=False)
+        self._looker.shutdown(wait=False)
 
     def threads(self, max_age=10):
         with self._lock:
@@ -80,7 +88,70 @@ class Service:
         return thread
 
     def messages(self, thread):
-        return self._connectors[thread.service].messages(thread)
+        messages = self._connectors[thread.service].messages(thread)
+        if messages:
+            self._latest[thread.id] = messages[-1]
+        return messages
+
+    # Photos, for a watch that wants to be told what they show
+
+    @property
+    def sees(self):
+        """Whether photos may go to the model, and it can look at them."""
+        return bool(getattr(self._suggester, "pictures", False))
+
+    def look(self, thread, messages, only=None):
+        """Has the model describe the newest photos from others, once each, or `only` the one with that ID."""
+        if not self.sees:
+            return []
+        held, jobs = guard.withheld(messages), []
+        held |= guard.beside(messages, held)
+        for m in [m for m in messages if m.picture and not m.me and only in (None, m.id)][-MOST_DESCRIBED:]:
+            if m.id in held:
+                continue
+            with self._lock:
+                job = self._descriptions.get((thread.id, m.id))
+                if job is None or (job.done() and (job.exception() or not job.result())):
+                    job = self._descriptions[thread.id, m.id] = self._looker.submit(self._suggester.describe, m)
+                    while len(self._descriptions) > 200:
+                        self._descriptions.popitem(last=False)
+                jobs.append(job)
+        return jobs
+
+    def thumbnail(self, thread, message_id, width, height):
+        """A photo small enough for the watch, or nothing. No model sees it."""
+        width, height = min(max(width, 16), 200), min(max(height, 16), 200)
+        key = (thread.id, message_id, width, height)
+        with self._shrinking:  # One at a time, as a whole photo takes a lot of memory.
+            if key not in self._thumbs:
+                message = next((m for m in self.messages(thread) if m.id == message_id and m.picture), None)
+                try:
+                    self._thumbs[key] = thumbnail(message.picture(), width, height) if message else b""
+                except Exception as e:  # Not what it says, as that can hold an address with a password.
+                    print("thumbnail: %s" % type(e).__name__, flush=True)
+                    return b""
+                while len(self._thumbs) > 30:
+                    self._thumbs.popitem(last=False)
+            return self._thumbs[key]
+
+    def _description(self, thread, message_id):
+        with self._lock:
+            job = self._descriptions.get((thread.id, message_id))
+        return job.result() if job and job.done() and not job.exception() else ""
+
+    def shown(self, thread, message, describe=False):
+        """What the watch shows for a message. For a photo: who sent it and, if wanted and known by now, what it shows."""
+        who = "You" if message.me else message.who or ("" if thread.group else thread.name.split(" ")[0])
+        return told(message.text, who, self._description(thread, message.id) if describe else "") or message.text
+
+    def preview(self, thread, describe=False):
+        last = self._latest.get(thread.id)
+        if not last or last.id != thread.last_id:
+            last = Message(thread.last_id, thread.preview, thread.ts, thread.last_me, thread.last_who)
+        text = self.shown(thread, last, describe)
+        if text != last.text:
+            return text.replace("\n", " \u00b7 ")
+        return ("You: " if last.me else "") + text
 
     def mark_read(self, thread):
         self._read[thread.id] = thread.last_id

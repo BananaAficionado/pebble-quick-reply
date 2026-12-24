@@ -27,10 +27,10 @@ static AppTimer *s_timeout;
 // The colour covers the screen while waiting (0) and snaps up into the banner (1000).
 static Fx s_open_fx;
 static int s_open;
-static int s_body_height;  // Measured once: too slow to do for every frame.
+static int s_body_height, s_note_height;  // Measured once: too slow to do for every frame.
 static char *s_next;  // Shown once the colour has covered the last message.
-static AppTimer *s_dots_timer;
-static int s_dots;
+static AppTimer *s_wait_timer;
+static int s_since, s_waited, s_cost;  // When it started waiting, for how long, and what a frame takes to draw.
 
 static void exit_unread(void *unused) {
   s_timeout = NULL;
@@ -75,22 +75,13 @@ static int text_height(const char *text, GFont font, int width) {
                                                GTextOverflowModeWordWrap, TEXT_ALIGN).h;
 }
 
-static void draw_icon(GContext *ctx, GPoint c, bool mail, GColor behind) {
+static void draw_mail(GContext *ctx, GPoint c, GColor behind) {
   graphics_context_set_fill_color(ctx, legible_on(behind));
-  if (mail) {
-    graphics_fill_rect(ctx, GRect(c.x - 17, c.y - 11, 34, 23), 3, GCornersAll);
-    graphics_context_set_stroke_color(ctx, behind);
-    graphics_context_set_stroke_width(ctx, 3);
-    graphics_draw_line(ctx, GPoint(c.x - 15, c.y - 8), GPoint(c.x, c.y + 3));
-    graphics_draw_line(ctx, GPoint(c.x + 15, c.y - 8), GPoint(c.x, c.y + 3));
-    return;
-  }
-  graphics_fill_rect(ctx, GRect(c.x - 17, c.y - 13, 34, 23), 9, GCornersAll);
-  graphics_context_set_stroke_width(ctx, 1);
-  graphics_context_set_stroke_color(ctx, legible_on(behind));
-  for (int i = 0; i < 7; i++) {
-    graphics_draw_line(ctx, GPoint(c.x - 10, c.y + 9 + i), GPoint(c.x - 2 - i, c.y + 9 + i));
-  }
+  graphics_fill_rect(ctx, GRect(c.x - 17, c.y - 11, 34, 23), 3, GCornersAll);
+  graphics_context_set_stroke_color(ctx, behind);
+  graphics_context_set_stroke_width(ctx, 3);
+  graphics_draw_line(ctx, GPoint(c.x - 15, c.y - 8), GPoint(c.x, c.y + 3));
+  graphics_draw_line(ctx, GPoint(c.x + 15, c.y - 8), GPoint(c.x, c.y + 3));
 }
 
 // The colour from the top down to `height`, its lower edge bowed by `bulge` as if stretched.
@@ -127,13 +118,18 @@ static void draw_content(Layer *layer, GContext *ctx) {
     graphics_draw_text(ctx, from, fonts_get_system_font(FONT_SMALL), GRect(SIDE, y, width, 22),
                        GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
     y += FROM_HEIGHT + fx_mix(30, 0, s_open);
+    if (s_note_height) {
+      y += 6;
+      draw_note(ctx, GRect(SIDE, y, width, s_note_height), m[7], thumbs_get(m[8]), g_look.bubble, TEXT_ALIGN);
+      y += s_note_height;
+    }
     graphics_context_set_text_color(ctx, g_look.fore);
     int h = s_body_height;
     graphics_draw_text(ctx, m[3], body_font(), GRect(SIDE, y, width, h + 8), GTextOverflowModeWordWrap,
                        TEXT_ALIGN, NULL);
   }
 
-  int height = fx_mix(screen, BANNER, s_open);
+  int height = fx_mix(screen, BANNER, s_open), now = fx_clock();
   draw_flood(ctx, b.size.w, height, fx_mix(44, 0, s_open), color);
   if (s_error[0] && !loaded) {
     graphics_context_set_fill_color(ctx, ERROR_RED);
@@ -145,8 +141,9 @@ static void draw_content(Layer *layer, GContext *ctx) {
     return;
   }
   GPoint icon = GPoint(b.size.w / 2, height / 2 + 2);
-  draw_icon(ctx, icon, loaded && !strcmp(m[1], "gmail"), color);
-  if (!loaded) fx_dots(ctx, GPoint(icon.x, icon.y - 1), color, s_dots);
+  if (loaded && !strcmp(m[1], "gmail")) draw_mail(ctx, icon, color);
+  else draw_wait(ctx, icon, legible_on(color), color, s_waited, s_open, !loaded);
+  s_cost = (fx_clock() - now) * FX_SLOW;
 }
 
 static void draw_popup_hint(Layer *layer, GContext *ctx) {
@@ -166,12 +163,27 @@ static void on_error_step(int p) {
   layer_mark_dirty(s_content);
 }
 
-static void next_dots(void *unused) {
-  s_dots_timer = NULL;
+static void next_frame(void *unused) {
+  s_wait_timer = NULL;
   if (s_message.count || s_error[0]) return;
-  s_dots++;
+  s_waited = fx_clock() - s_since;
   layer_mark_dirty(s_content);
-  s_dots_timer = app_timer_register(FX_DOTS_MS, next_dots, NULL);
+  s_wait_timer = app_timer_register(FX_FRAME_MS(s_cost), next_frame, NULL);
+}
+
+// The bubble has landed as the icon. From now on it only grows and shrinks with the colour.
+static void on_opened(void) { s_waited = 0; }
+
+// Makes room for the words of the message showing.
+static void measure(void) {
+  GRect bounds = layer_get_bounds(window_get_root_layer(s_window));
+  const char *note = s_message.cell[0][7];
+  s_note_height = note[0] ? note_height(note, thumbs_get(s_message.cell[0][8]), bounds.size.w - SIDE - RIGHT) : 0;
+  s_body_height = text_height(s_message.cell[0][3], body_font(), bounds.size.w - SIDE - RIGHT);
+  int height = BANNER + 2 + NAME_HEIGHT + FROM_HEIGHT + s_note_height + 6 + s_body_height + FIT(60, 20, 18);
+  if (height < bounds.size.h) height = bounds.size.h;
+  layer_set_frame(s_content, GRect(0, 0, bounds.size.w, height));
+  scroll_layer_set_content_size(s_scroll, GSize(bounds.size.w, height));
 }
 
 static void reveal(const char *data) {
@@ -188,15 +200,10 @@ static void reveal(const char *data) {
   g_suggesting = g_chat.can_reply;
   if (g_chat.can_reply) comm_request("suggest", g_chat.id, NULL);
 
-  GRect bounds = layer_get_bounds(window_get_root_layer(s_window));
-  s_body_height = text_height(m[3], body_font(), bounds.size.w - SIDE - RIGHT);
-  int height = BANNER + 2 + NAME_HEIGHT + FROM_HEIGHT + s_body_height + FIT(60, 20, 18);
-  if (height < bounds.size.h) height = bounds.size.h;
-  layer_set_frame(s_content, GRect(0, 0, bounds.size.w, height));
-  scroll_layer_set_content_size(s_scroll, GSize(bounds.size.w, height));
+  measure();
   scroll_layer_set_content_offset(s_scroll, GPointZero, false);
   layer_set_hidden(s_hint, !g_chat.can_reply);
-  fx_start(&s_open_fx, 520, EaseOutBack, on_open_step, NULL);
+  fx_start(&s_open_fx, 520, EaseOutBack, on_open_step, on_opened);
   restart_timeout();
   if (!quiet_time_is_active()) {
     vibes_double_pulse();
@@ -236,7 +243,7 @@ void popup_window_message(const char *data, const char *error) {
     // Whatever opened us wasn't a message we can show.
     if (!s_message.count) popup_close(false);
   } else {
-    Table row = {0};
+    static Table row;
     table_parse(&row, data);
     bool older = row.count && row.cell[0][6][0] == '1';
     table_free(&row);
@@ -251,6 +258,35 @@ void popup_window_message(const char *data, const char *error) {
       if (!quiet_time_is_active()) vibes_short_pulse();
     }
   }
+}
+
+// Replaces one kept message with `data` if they have the same number, which is the last field.
+static bool replace(char **kept, const char *data) {
+  const char *number = strrchr(data, '\x1f');
+  const char *other = *kept ? strrchr(*kept, '\x1f') : NULL;
+  if (!number || !other || strcmp(number, other)) return false;
+  char *changed = copy(data);
+  if (!changed) return false;
+  free(*kept);
+  *kept = changed;
+  return true;
+}
+
+void popup_window_described(const char *data) {
+  if (!s_window) return;
+  for (int i = 0; i < s_waiting_count; i++) replace(&s_waiting[i], data);
+  replace(&s_next, data);
+  if (!s_message.count || !replace(&s_current, data)) return;
+  table_parse(&s_message, data);
+  if (!s_message.count) return;
+  measure();
+  layer_mark_dirty(s_content);
+}
+
+void popup_window_thumb(void) {
+  if (!s_window || !s_message.count) return;
+  measure();
+  layer_mark_dirty(s_content);
 }
 
 bool popup_next(void) {
@@ -305,15 +341,15 @@ static void load(Window *window) {
   layer_add_child(root, s_hint);
   s_open = s_error_in = 0;
   s_error[0] = 0;
-  s_dots = 0;
-  next_dots(NULL);
+  s_since = fx_clock();
+  next_frame(NULL);
 }
 
 static void unload(Window *window) {
   if (s_timeout) app_timer_cancel(s_timeout);
   s_timeout = NULL;
-  if (s_dots_timer) app_timer_cancel(s_dots_timer);
-  s_dots_timer = NULL;
+  if (s_wait_timer) app_timer_cancel(s_wait_timer);
+  s_wait_timer = NULL;
   fx_stop(&s_open_fx);
   fx_stop(&s_error_fx);
   free(s_next);

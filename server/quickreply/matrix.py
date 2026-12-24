@@ -1,6 +1,7 @@
 """WhatsApp and Messenger, through the bridges that chats.py sets up."""
 
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -13,6 +14,7 @@ from contextlib import closing
 
 from .chats import BRIDGES, DOMAIN, ME
 from .model import Message, Offline, Thread, Uncertain
+from .pictures import LONGEST, MOST_BYTES
 
 KEEP_MESSAGES = 20
 MEDIA = {"m.image": "[Photo]", "m.video": "[Video]", "m.audio": "[Voice message]", "m.file": "[File]", "m.location": "[Location]"}
@@ -57,7 +59,8 @@ def plain(answer):
 
 
 class Room:
-    def __init__(self):
+    def __init__(self, fetch=None):
+        self._fetch = fetch  # Gets a photo, given its address.
         self.bridge, self.name, self.unread, self.encrypted = None, "", 0, False
         self.chat = ""  # What the other service calls it.
         self.people = {}
@@ -94,7 +97,8 @@ class Room:
                 return
             me = event["sender"] == ME
             who = "" if me else (self.people.get(event["sender"]) or "").split(" ")[0]
-            self.events[event["event_id"]] = Message(event["event_id"], self._text(content), int(event["origin_server_ts"] / 1000), me, who)
+            self.events[event["event_id"]] = Message(event["event_id"], self._text(content), int(event["origin_server_ts"] / 1000), me, who,
+                                                     self._picture(content))
             while len(self.events) > KEEP_MESSAGES:
                 self.events.popitem(last=False)
 
@@ -110,6 +114,12 @@ class Room:
         # A caption comes as the body, with the file's name beside it.
         caption = body if content.get("filename") and content["filename"] != body else ""
         return ("%s %s" % (MEDIA[kind], caption)).strip()
+
+    def _picture(self, content):
+        address = str(content.get("url") or "")
+        if self._fetch and content.get("msgtype") == "m.image" and re.fullmatch(r"mxc://[A-Za-z0-9.:-]+/[A-Za-z0-9_=-]+", address):
+            return lambda: self._fetch(address)
+        return None
 
     @property
     def others(self):
@@ -148,6 +158,14 @@ class Matrix:
         return ask(method, "%s/_matrix/client/v3/%s?%s" % (self._url, path, urllib.parse.urlencode(dict(query, user_id=ME))),
                    self._token, body, patience)
 
+    def _photo(self, address):
+        """A smaller copy that the message store makes, which leaves out where and when it was taken."""
+        query = urllib.parse.urlencode({"width": LONGEST, "height": LONGEST, "method": "scale", "user_id": ME})
+        request = urllib.request.Request("%s/_matrix/client/v1/media/thumbnail/%s?%s" % (self._url, address.removeprefix("mxc://"), query),
+                                         headers={"Authorization": "Bearer " + self._token})
+        with urllib.request.urlopen(request, timeout=10) as r:
+            return r.read(MOST_BYTES + 1)
+
     def _follow(self):
         since, wait = None, 1
         lazy = json.dumps({"presence": {"types": []}, "account_data": {"types": []}, "room": {
@@ -178,7 +196,7 @@ class Matrix:
     def _take(self, got):
         with self._changed:
             for room_id, data in (got.get("rooms", {}).get("join") or {}).items():
-                room = self._rooms.setdefault(room_id, Room())
+                room = self._rooms.setdefault(room_id, Room(self._photo))
                 for event in (data.get("state") or {}).get("events", []) + (data.get("timeline") or {}).get("events", []):
                     if event.get("type") == STATUS:
                         about = (event["content"].get("m.relates_to") or {}).get("event_id")
@@ -340,7 +358,7 @@ class Chats:
             self._archive.refresh()
         for room_id, room in rooms:
             m = next(reversed(room.events.values()))
-            out.append(Thread(self.name, room_id, room.title, m.text, m.ts, m.id, m.me, unread=room.unread > 0 and not m.me and m.ts >= linked,
+            out.append(Thread(self.name, room_id, room.title, m.text, m.ts, m.id, m.me, m.who, unread=room.unread > 0 and not m.me and m.ts >= linked,
                               can_reply=room.can_reply, group=len(room.others) > 1,
                               archived=bool(self._archive) and room.chat in self._archive))
         out.sort(key=lambda t: -t.ts)

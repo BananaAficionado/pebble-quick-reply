@@ -44,7 +44,8 @@
       "SEQ",
       "DATA",
       "TEXT",
-      "ERROR"
+      "ERROR",
+      "IMAGE"
     ],
     "resources": {
       "media": [

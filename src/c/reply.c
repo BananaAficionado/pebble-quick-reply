@@ -24,8 +24,8 @@ static int s_grow;    // The menu's highlight stretching to fill the screen.
 static int s_bubble;  // The words gathering into a bubble.
 static int s_fly;     // The bubble leaving.
 static int s_result_in;
-static AppTimer *s_dots_timer;
-static int s_dots;
+static AppTimer *s_wait_timer;
+static int s_since, s_waited, s_cost;  // When it started waiting, for replies or to send, for how long, and what a frame takes.
 
 // While replies are on their way, dots hold their places. Then they type themselves in, one a little
 // after another.
@@ -38,18 +38,20 @@ static Fx s_typing_fx;
 static int s_typing_ms, s_typed_ms;
 static bool s_typing;
 
-static void next_dots(void *unused) {
-  s_dots_timer = NULL;
+static void next_frame(void *unused) {
+  s_wait_timer = NULL;
   bool thinking = s_menu_window && g_suggesting, sending = s_confirm_window && s_state == SENDING;
   if (!thinking && !sending) return;
-  s_dots++;
+  s_waited = fx_clock() - s_since;
   if (sending) layer_mark_dirty(s_confirm_layer);
   else layer_mark_dirty(menu_layer_get_layer(s_menu));
-  s_dots_timer = app_timer_register(FX_DOTS_MS, next_dots, NULL);
+  s_wait_timer = app_timer_register(sending ? FX_FRAME_MS(s_cost) : FX_DOTS_MS * FX_SLOW, next_frame, NULL);
 }
 
-static void start_dots(void) {
-  if (!s_dots_timer) next_dots(NULL);
+static void start_waiting(void) {
+  s_since = fx_clock();
+  s_waited = 0;
+  if (!s_wait_timer) next_frame(NULL);
 }
 
 // The rows: suggestions (or one saying they're coming), dictate, then canned replies.
@@ -98,7 +100,7 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
   if (!letters) {
     // Each row's dots follow the ones above, so they ripple down the screen.
     fx_dots(ctx, grect_center_point(&b), menu_cell_layer_is_highlighted(cell) ? g_look.on_accent : g_look.accent_text,
-            s_dots - index->row);
+            s_waited / FX_DOTS_MS + 1 - index->row);
     return;
   }
   const char *text = row_text(index->row);
@@ -185,8 +187,7 @@ static void menu_load(Window *window) {
   layer_add_child(root, menu_layer_get_layer(s_menu));
   s_waiting = g_suggesting;
   s_typing = false;
-  s_dots = 0;
-  start_dots();
+  start_waiting();
 }
 
 static void menu_unload(Window *window) {
@@ -257,7 +258,7 @@ static void draw_result(GContext *ctx, GRect b) {
 
 static GRect send_button(GRect b) { return GRect(b.size.w / 2 - 46, BUTTON_Y(b.size.h), 92, BUTTON_HEIGHT); }
 
-static void draw_confirm(Layer *layer, GContext *ctx) {
+static void draw_confirm_frame(Layer *layer, GContext *ctx) {
   GRect b = layer_get_bounds(layer);
   // Starts as the menu's highlighted row, which is where the words already are.
   int band = fx_mix(ROW, b.size.h, s_grow), centre = fx_mix(s_from_y, b.size.h / 2, s_grow);
@@ -301,6 +302,9 @@ static void draw_confirm(Layer *layer, GContext *ctx) {
       up = fx_mix(-16, b.size.h, p);
       stretch = fx_mix(0, 90, p);
     }
+    // Hovers until it's off.
+    int hover = sin_lookup(TRIG_MAX_ANGLE * (s_waited % 1400) / 1400) * 4 / TRIG_MAX_RATIO;
+    if (s_bubble >= 1000 && s_fly < 280) up += hover * (280 - s_fly) / 280;
     box.origin.y -= up;
     if (s_bubble > 0) {
       int grow = fx_mix(-20, 0, s_bubble);
@@ -319,10 +323,16 @@ static void draw_confirm(Layer *layer, GContext *ctx) {
     }
     graphics_context_set_text_color(ctx, s_bubble > 400 ? ACCENT : g_look.on_accent);
     graphics_draw_text(ctx, s_text, s_font, box, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-    if (s_state == SENDING && s_bubble >= 1000) fx_dots(ctx, GPoint(b.size.w / 2, BUTTON_Y(b.size.h) + BUTTON_HEIGHT / 2 + 3), g_look.on_accent, s_dots);
+    if (s_state == SENDING && s_bubble >= 1000) fx_dots(ctx, GPoint(b.size.w / 2, BUTTON_Y(b.size.h) + BUTTON_HEIGHT / 2 + 3), g_look.on_accent, s_waited / FX_DOTS_MS + 1);
     return;
   }
   draw_result(ctx, b);
+}
+
+static void draw_confirm(Layer *layer, GContext *ctx) {
+  int now = fx_clock();
+  draw_confirm_frame(layer, ctx);
+  s_cost = (fx_clock() - now) * FX_SLOW;
 }
 
 static void step(int *value, int p) {
@@ -331,7 +341,10 @@ static void step(int *value, int p) {
 }
 static void on_grow(int p) { step(&s_grow, p); }
 static void on_bubble(int p) {
-  if (s_bubble < 1000 && p >= 1000) s_dots = 0;  // They come in once the bubble has formed.
+  if (s_bubble < 1000 && p >= 1000) {  // The dots come in once the bubble has formed.
+    s_since = fx_clock();
+    s_waited = 0;
+  }
   step(&s_bubble, p);
 }
 static void on_fly(int p) { step(&s_fly, p); }
@@ -389,7 +402,7 @@ static void send(void) {
     return;
   }
   fx_start(&s_fx, 260, EaseOutBack, on_bubble, NULL);
-  start_dots();
+  start_waiting();
 }
 
 static void on_send(ClickRecognizerRef recognizer, void *context) { send(); }

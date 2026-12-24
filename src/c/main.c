@@ -8,9 +8,10 @@ bool g_suggesting;
 static Window *s_window;
 static MenuLayer *s_menu;
 static TextLayer *s_status;
+static Layer *s_wait;
 static Table s_threads;
 static char s_offline[60];
-static char s_message[100] = "Loading...";
+static char s_message[100];
 static AppTimer *s_ready_timer;
 static bool s_open_newest;
 bool g_popup;
@@ -22,6 +23,12 @@ static void show_status(const char *text, bool failed) {
   text_layer_set_text(s_status, s_message);
   layer_set_hidden(text_layer_get_layer(s_status), !text);
   layer_set_hidden(menu_layer_get_layer(s_menu), text != NULL);
+  wait_layer_show(s_wait, false);
+}
+
+static void show_waiting(void) {
+  show_status("", false);
+  wait_layer_show(s_wait, true);
 }
 
 // One more row than there are conversations: refresh.
@@ -97,7 +104,7 @@ static void on_select(MenuLayer *menu, MenuIndex *index, void *context) {
   if (index->row < s_threads.count) {
     open_chat(index->row);
   } else {
-    show_status("Loading...", false);
+    show_waiting();
     inbox_refresh();
   }
 }
@@ -131,7 +138,7 @@ static void on_message(const char *cmd, uint32_t seq, const char *id, const char
   } else if (!strcmp(cmd, "setup")) {
     setup_window_push();
   } else if (!strcmp(cmd, "look")) {
-    Table look = {0};
+    static Table look;
     table_parse(&look, data);
     if (look.count) look_set(look.cell[0][0], look.cell[0][1]);
     table_free(&look);
@@ -144,6 +151,8 @@ static void on_message(const char *cmd, uint32_t seq, const char *id, const char
       popup_window_push();
     }
     popup_window_message(data, error);
+  } else if (!strcmp(cmd, "described")) {
+    popup_window_described(data);
   } else if (!strcmp(cmd, "threads") && s_menu) {
     s_offline[0] = 0;
     if (error) {
@@ -171,6 +180,14 @@ static void on_message(const char *cmd, uint32_t seq, const char *id, const char
   }
 }
 
+static void on_thumb(const char *id, const char *number, const uint8_t *png, size_t size) {
+  // One for a chat that has since been closed would only push out those of the chat showing.
+  if (!g_popup && !chat_window_shows(id)) return;
+  if (!thumbs_add(number, png, size)) return;
+  popup_window_thumb();
+  chat_window_thumb();
+}
+
 static void load(Window *window) {
   Layer *root = window_get_root_layer(window);
   GRect bounds = layer_get_bounds(root);
@@ -184,11 +201,14 @@ static void load(Window *window) {
   text_layer_set_text_alignment(s_status, GTextAlignmentCenter);
   text_layer_set_background_color(s_status, GColorClear);
   layer_add_child(root, text_layer_get_layer(s_status));
+  s_wait = wait_layer_create(bounds);
+  layer_add_child(root, s_wait);
   apply_look();
-  show_status("Loading...", false);
+  show_waiting();
 }
 
 static void unload(Window *window) {
+  wait_layer_destroy(s_wait);
   text_layer_destroy(s_status);
   menu_layer_destroy(s_menu);
   s_menu = NULL;
@@ -211,9 +231,10 @@ int main(void) {
   // Lists and long messages scroll with a finger, and a swipe right goes back.
   app_touch_navigation_enable(true);
 #endif
-  comm_init(on_message);
+  comm_init(on_message, on_thumb);
   s_ready_timer = app_timer_register(15000, on_no_phone, NULL);
   app_event_loop();
+  thumbs_clear();
   table_free(&s_threads);
   table_free(&g_canned);
   table_free(&g_suggestions);

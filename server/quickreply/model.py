@@ -2,6 +2,7 @@
 
 import hashlib
 from dataclasses import dataclass, field
+from typing import Callable, Optional
 
 
 class Offline(Exception):
@@ -12,6 +13,23 @@ class Uncertain(Exception):
     """The send was handed over but not confirmed, so it must not be retried automatically."""
 
 
+# What connectors put for things that aren't words, and how the watch says it.
+SENT = {"[Photo]": "a photo", "[Video]": "a video", "[Voice message]": "a voice message", "[File]": "a file",
+        "[Location]": "a location", "[Attachment]": "an attachment"}
+
+
+def told(text, who, description=""):
+    """"Sam sent a photo", with any caption on the next line. None for a message that is only words."""
+    label = next((s for s in SENT if text == s or text.startswith(s + " ")), None)
+    if not label:
+        return None
+    said = "%s sent %s" % (who, SENT[label]) if who else "Sent %s" % SENT[label]
+    if description:
+        said += ": " + description
+    caption = text[len(label):].strip()
+    return "%s\n%s" % (said, caption) if caption else said
+
+
 @dataclass
 class Message:
     id: str
@@ -19,6 +37,7 @@ class Message:
     ts: int
     me: bool = False
     who: str = ""
+    picture: Optional[Callable] = field(default=None, repr=False, compare=False)  # Fetches the photo, if there is one.
 
 
 @dataclass
@@ -30,6 +49,7 @@ class Thread:
     ts: int
     last_id: str = ""
     last_me: bool = False
+    last_who: str = ""
     unread: bool = False
     can_reply: bool = True
     group: bool = False
