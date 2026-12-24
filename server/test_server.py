@@ -33,10 +33,11 @@ from PIL import Image
 
 from quickreply.__main__ import Server, handler, run, begin
 from quickreply.demo import Demo
-from quickreply import admin, chats, cloud, desktop, guard, pair, pictures, thumbs, updates
+from quickreply import admin, chats, cloud, desktop, fallback, guard, pair, pictures, thumbs, updates
 from quickreply.matrix import Archive, Bridge, Chats, Matrix, Room
+from quickreply.fallback import Fallback
 from quickreply.gmail import Gmail, body_text
-from quickreply.host import Host
+from quickreply.host import Host, suggester
 from quickreply.settings import Settings
 from quickreply.imessage import IMessage
 from quickreply.model import Message, Offline, Thread, Uncertain, told
@@ -921,6 +922,116 @@ def looks(asked):
     return 200, chat_answer()
 
 
+class Pretend:
+    """A model that answers, or doesn't, after a while."""
+    pictures = costs = False
+
+    def __init__(self, title, replies=(), after=0, problem="", costs=False, pictures=False):
+        self.title, self.replies, self.after, self.problem, self.costs, self.pictures = title, list(replies), after, problem, costs, pictures
+        self.asked, self.looked = [], 0
+
+    def __call__(self, name, messages, why=None, count=True):
+        self.asked.append(messages[-1].text)
+        time.sleep(self.after)
+        if self.problem == "crash":
+            raise RuntimeError
+        if self.problem:
+            why["problem"] = self.problem
+        return self.replies
+
+    def describe(self, message):
+        self.looked += 1
+        return self.replies[0] if self.replies else ""
+
+
+@mock.patch.multiple(fallback, READY=0.1, PATIENCE=0.3, LONGEST=1.2)
+class FallingBack(unittest.TestCase):
+    ASKED = [Message("1", "Do you want dinner?", 1, who="Sam")]
+
+    def ask(self, first, second, messages=None):
+        self.notes, self.why = [], {}
+        self.both = Fallback(first, second, lambda text, bad=False: self.notes.append((text, bad)))
+        began = time.monotonic()
+        replies = self.both("Sam", messages or self.ASKED, self.why)
+        self.took = time.monotonic() - began
+        return replies
+
+    def test_not_asked_when_the_first_answers(self):
+        second = Pretend("B", ["b"])
+        self.assertEqual(self.ask(Pretend("A", ["a"], 0.15), second), ["a"])
+        self.assertEqual((second.asked, self.notes, self.both.used), ([], [], ""))
+
+    def test_steps_in_at_once_after_a_failure(self):
+        for first in (Pretend("A", problem="A didn't answer"), Pretend("A"), Pretend("A", problem="crash")):
+            self.assertEqual(self.ask(first, Pretend("B", ["b"])), ["b"])
+            self.assertLess(self.took, 0.25)
+            self.assertTrue(self.why["fallback"].startswith("A "))
+            self.assertEqual(self.notes, [("Used the fallback model: " + self.why["fallback"], False)])
+
+    def test_steps_in_when_the_first_is_slow(self):
+        self.assertEqual(self.ask(Pretend("A", ["a"], 2), Pretend("B", ["b"])), ["b"])
+        self.assertTrue(0.25 < self.took < 0.8, self.took)
+        self.assertIn("A took over", self.both.used)
+
+    def test_a_late_answer_still_counts(self):
+        self.assertEqual(self.ask(Pretend("A", ["a"], 0.5), Pretend("B", ["b"], 2)), ["a"])
+        self.assertEqual(self.both.used, "")
+        self.assertEqual(self.ask(Pretend("A", ["a"], 0.5), Pretend("B", problem="B is out")), ["a"])
+
+    def test_says_so_when_both_fail(self):
+        self.assertEqual(self.ask(Pretend("A", problem="A is out"), Pretend("B", problem="B is out")), [])
+        self.assertEqual(self.both.problem, "A is out, and the fallback failed too: B is out")
+        self.assertEqual(len(self.notes), 1)
+        self.assertEqual(self.ask(Pretend("A", ["a"], 2), Pretend("B", ["b"], 2)), [])
+        self.assertLess(self.took, 1.6)
+
+    def test_neither_sees_a_code(self):
+        first, second = Pretend("A"), Pretend("B")
+        self.assertEqual(self.ask(first, second, [Message("1", "What's your PIN?", 1)]), [])
+        self.assertEqual((first.asked, second.asked, self.notes), ([], [], []))
+
+    def test_photos_only_go_where_they_are_allowed(self):
+        photo = Message("1", "[Photo]", 1)
+        off = Pretend("B", ["A dog"])
+        self.assertEqual(Fallback(Pretend("A", pictures=True), off).describe(photo), "")
+        self.assertEqual(off.looked, 0)
+        self.assertEqual(Fallback(Pretend("A", pictures=True), Pretend("B", ["A dog"], pictures=True)).describe(photo), "A dog")
+        self.assertFalse(Fallback(Pretend("A"), Pretend("B", pictures=True)).pictures)
+
+    def test_a_cloud_fallback_waits_until_a_message_is_opened(self):
+        home, company = Pretend("Home"), Pretend("Company", ["b"], costs=True)
+        service = Service([Demo()], Fallback(home, company))
+        thread = next(t for t in service.threads()[0] if service._wants_reply(t))
+        service._job(thread, ahead=True).result(5)
+        self.assertEqual((len(home.asked), company.asked), (1, []))
+        self.assertEqual(service.suggestions(thread), ["b"])
+        self.assertEqual((len(home.asked), len(company.asked)), (1, 1))  # What the first had begun wasn't asked again.
+        self.assertEqual(service.suggestions(thread), ["b"])
+        self.assertEqual(len(company.asked), 1)
+        service.stop()
+
+    def test_what_was_done_ahead_is_used(self):
+        home, company = Pretend("Home", ["a"], 0.1), Pretend("Company", ["b"], costs=True)
+        service = Service([Demo()], Fallback(home, company))
+        thread = next(t for t in service.threads()[0] if service._wants_reply(t))
+        service._job(thread, ahead=True)
+        self.assertEqual(service.suggestions(thread), ["a"])
+        self.assertEqual((len(home.asked), company.asked), (1, []))
+        service.stop()
+
+    def test_chosen_by_the_settings(self):
+        env = {"QR_AI": "gemini", "QR_GEMINI_KEY": "k", "OLLAMA_URLS": "http://127.0.0.1:9", "OLLAMA_MODEL": "small:1b"}
+        self.assertIsInstance(suggester(env), cloud.Cloud)
+        both = suggester(dict(env, QR_AI_FALLBACK="ollama", OLLAMA_FALLBACK_MODEL="big:7b"))
+        self.assertEqual((both.first.name, both.second._model, both.costs), ("gemini", "big:7b", True))
+        for same in ({"QR_AI_FALLBACK": "gemini"}, {"QR_AI_FALLBACK": "claude"}, {"QR_AI_FALLBACK": "nonsense"},
+                     {"QR_AI": "ollama", "QR_AI_FALLBACK": "ollama", "OLLAMA_FALLBACK_MODEL": "small:1b"}):
+            self.assertNotIsInstance(suggester(dict(env, **same)), Fallback, same)
+        two = suggester(dict(env, QR_AI="ollama", QR_AI_FALLBACK="ollama", OLLAMA_FALLBACK_MODEL="big:7b"))
+        self.assertEqual((two.first._model, two.second._model), ("small:1b", "big:7b"))
+        self.assertIsNone(suggester(dict(env, QR_AI="off", QR_AI_FALLBACK="ollama")))
+
+
 class Secrets(unittest.TestCase):
     place = CloudModels.place
 
@@ -1743,6 +1854,39 @@ class ManagementPage(unittest.TestCase):
         state = self.call("forget_ai", {"name": "openai"})[1]
         self.assertFalse(state["ai"]["providers"]["openai"]["saved"])
         self.assertEqual(state["ai"]["kind"], "custom")
+
+    def test_a_fallback_is_saved_beside_the_main_model(self):
+        self.sign_in()
+        failing = []
+        server, url = serve(provider({"/v1/chat": lambda asked: (503, {}) if failing else (200, chat_answer())}, []))
+        answer = {"message": {"content": json.dumps({"yes": "Yes please", "no": "Not tonight", "unsure": "Maybe later"})}}
+        home, home_url = serve(fake({("GET", "/api/version"): {}, ("POST", "/api/chat"): answer,
+                                     ("GET", "/api/tags"): {"models": [{"name": "small:1b"}]}}, []))
+        for s in (server, home):
+            self.addCleanup(s.server_close)
+            self.addCleanup(s.shutdown)
+        local = {"servers": home_url, "model": "small:1b", "spare": True}
+        self.assertEqual(self.call("save_model", local)[1]["error"], "Set up the main model first.")
+        with mock.patch.dict(cloud.PROVIDERS["gemini"], url=url + "/v1"):
+            asked = {"name": "gemini", "key": "sk-secret", "agree": True}
+            self.assertEqual(self.call("save_ai", asked)[0], 200)
+            state = self.call("save_model", local)[1]
+            self.assertEqual((state["ai"]["kind"], state["ai"]["fallback"]["kind"], state["ai"]["fallback"]["model"]), ("gemini", "ollama", "small:1b"))
+            self.assertIn("already your main model", self.call("save_ai", dict(asked, spare=True))[1]["error"])
+            failing.append(1)
+            tried = self.call("try_message", {"text": "Do you want dinner?"})[1]
+            self.assertEqual(tried["replies"], ["Yes please", "Not tonight", "Maybe later"])
+            self.assertIn("Gemini", tried["why"]["fallback"])
+            self.assertEqual(self.call("no_fallback")[1]["ai"]["fallback"]["kind"], "")
+            # The other way round: a company's model behind the one at home, once agreed.
+            failing.clear()
+            self.assertEqual(self.call("save_model", dict(local, spare=False))[1]["ai"]["kind"], "ollama")
+            spare = {"name": "gemini", "spare": True}
+            self.assertEqual(self.call("save_ai", spare)[1]["error"], "Tick the box first.")
+            state = self.call("save_ai", dict(spare, agree=True))[1]
+            self.assertEqual((state["ai"]["kind"], state["ai"]["fallback"]["kind"]), ("ollama", "gemini"))
+            state = self.call("forget_ai", {"name": "gemini"})[1]
+            self.assertEqual((state["ai"]["kind"], state["ai"]["fallback"]["kind"]), ("ollama", ""))
 
     def test_photos_are_off_until_asked_for_and_the_model_can_see(self):
         self.sign_in()

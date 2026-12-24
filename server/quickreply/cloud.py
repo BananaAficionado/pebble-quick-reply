@@ -172,6 +172,7 @@ def nameless(messages, thread_name):
 
 class Cloud:
     costs = True  # So it's only asked once somebody is looking at the message.
+    quiet = False  # Whether somebody else says what went wrong.
 
     def __init__(self, place, context=None, share_facts=False, stats=None, limit=0, timeout=25, note=None):
         self._place, self._context, self._share, self._stats = place, context, share_facts, stats
@@ -200,7 +201,7 @@ class Cloud:
 
     def _tell(self, problem):
         self.problem = problem
-        if problem and self._note:
+        if problem and self._note and not self.quiet:
             self._note("No suggestions: %s" % problem, bad=True)
 
     def _body(self, system, text, way, picture=None):

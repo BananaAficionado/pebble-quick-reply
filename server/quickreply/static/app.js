@@ -423,13 +423,14 @@ const pages = {
       try { r = await call('try_message', { text: say.input.value }); } catch (e) { result.replaceChildren(); throw e; }
       const used = r.why.facts && r.why.facts.length ? 'Used: ' + r.why.facts.join(' ') : r.why.plans ? 'Checked your calendar or the weather.' : 'Didn’t need your calendar or the weather.';
       result.replaceChildren(el('.replies', null, r.replies.map((t) => el('div', null, t))),
-        el('p.dim.small', null, r.why.kind === 'secret' ? 'It looks like it’s about a password or code, so nothing is suggested.' : 'Read as ' + (KINDS[r.why.kind] || 'a message') + '. ' + used + ' Took ' + secs(r.ms) + (r.why.tokens ? ' and ' + nf(r.why.tokens) + ' tokens.' : '.')));
+        el('p.dim.small', null, r.why.kind === 'secret' ? 'It looks like it’s about a password or code, so nothing is suggested.' : 'Read as ' + (KINDS[r.why.kind] || 'a message') + '. ' + used + (r.why.fallback ? ' Answered by the fallback model: ' + r.why.fallback + '.' : '') + ' Took ' + secs(r.ms) + (r.why.tokens ? ' and ' + nf(r.why.tokens) + ' tokens.' : '.')));
     }, e1);
     say.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
     return [
       head('Suggestions', 'The three replies offered for each message.'),
       aiCard(),
-      card('Try it', cloudAi() ? 'Goes to ' + cloudAi().company + ', as a real message would. No one else gets it.' : 'Only tries the suggestions. No message is sent.', null, say.node, e1, el('.row', null, go), result),
+      aiStatus()[1] !== 'Off' && aiCard(true),
+      card('Try it', cloudAi() || state.ai.providers[state.ai.fallback.kind] ? 'Goes to the same models as a real message would. No one else gets it.' : 'Only tries the suggestions. No message is sent.', null, say.node, e1, el('.row', null, go), result),
       [card('Calendars', 'Used only when a message is about a day or time', pill(state.calendars.length ? state.calendars.length + ' added' : 'None', state.calendars.length ? 'good' : ''),
             el('ul.list', null, state.calendars.map((name, index) => el('li', null, el('.grow', null, name), el('span.end', null, action('Remove', 'danger', async () => changed(await call('remove_calendar', { index }), 'Removed.'), e3))))),
             cal.node, el('p.dim.small', null, 'Google: Settings, your calendar, Integrate calendar, Secret address in iCal format. Outlook: Settings, Shared calendars, Publish a calendar. iPhone: in Calendar, tap Calendars, the ⓘ beside an iCloud calendar, Public Calendar, Share Link. Replies only ever say busy or free.'), e3,
@@ -528,36 +529,40 @@ const AI_HELP = {
   cloudflare: ['Everyone gets 10,000 neurons free each day, enough for hundreds of messages with this model. Make a token in the ', ['https://dash.cloudflare.com/?to=/:account/api-tokens', 'Cloudflare dashboard'], ' with the permission Workers AI: Read. Add Account Analytics: Read to see your usage here.'],
   custom: ['Any server that speaks OpenAI’s chat API: Groq, Mistral, LM Studio, llama.cpp and others. On your own network it can do without a key.'],
 };
-function aiCard() {
-  const panel = el('div'), error = problem(), ai = state.ai, pull = state.pull;
+// The main model, or with `spare` the one that steps in for it.
+function aiCard(spare) {
+  const panel = el('div'), error = problem(), ai = state.ai, pull = state.pull, main = ai.kind, now = spare ? ai.fallback.kind || 'off' : main;
   const ABOUT = { claude: 'Anthropic. Pay for use', openai: 'OpenAI. Pay for use', gemini: 'Google. Has a free tier', openrouter: 'Many companies’ models', cloudflare: 'Some free use each day', custom: 'Any that speaks OpenAI’s API' };
-  const options = [['off', 'None', 'Dictation and quick replies'], ['ollama', state.desktop ? 'This computer' : 'Your own server', 'Ollama. Free and private'], ...Object.entries(ai.providers).map(([k, p]) => [k, p.title, ABOUT[k]])];
-  const off = () => [el('p', null, 'No suggestions. Dictation and your quick replies still work.'), error,
+  const options = [['off', 'None', spare ? 'Only the main model' : 'Dictation and quick replies'], ['ollama', state.desktop ? 'This computer' : 'Your own server', spare && main === 'ollama' ? 'A different model' : 'Ollama. Free and private'],
+    ...Object.entries(ai.providers).filter(([k]) => !spare || k !== main).map(([k, p]) => [k, p.title, ABOUT[k]])];
+  const off = () => spare ? [el('p', null, 'If the main model fails, nothing is suggested for that message.'), error,
+    now !== 'off' && el('.row', null, action('Turn the fallback off', 'main', async () => changed(await call('no_fallback'), 'Off.'), error))] : [el('p', null, 'No suggestions. Dictation and your quick replies still work.'), error,
     ai.kind !== 'off' && el('.row', null, action('Turn suggestions off', 'main', async () => changed(await call('ai_off'), 'Off.'), error))];
   const local = () => {
-    const model = field('Model', { value: state.model || 'qwen3:1.7b', autocapitalize: 'off' });
+    const wanted = spare ? ai.fallback.model : state.model, using = now === 'ollama';
+    const model = field('Model', { value: wanted || (spare && main === 'ollama' ? '' : state.model || 'qwen3:1.7b'), autocapitalize: 'off' }, spare && main === 'ollama' ? 'not ' + state.model + ', which is the main one' : '');
     const urls = state.servers.map((s) => s.url).join('\n') || (state.desktop ? 'http://127.0.0.1:11434' : '');
     const servers = field('Ollama servers', { value: urls, rows: 2, autocapitalize: 'off' }, 'one per line, tried in order');
     servers.input.style.minHeight = '64px';
-    const photos = el('input', { type: 'checkbox', checked: ai.pictures });
+    const photos = el('input', { type: 'checkbox', checked: spare ? ai.fallback.pictures : ai.pictures });
     return [el('p', null, 'The model runs in ', out('https://ollama.com/download', 'Ollama'), ', which is free, and nothing leaves your own computers. The one suggested here needs about 3 GB of memory.'),
       state.desktop && !state.servers.some((s) => s.up) && el('ol.steps.top', null, el('li', null, 'Install ', out('https://ollama.com/download', 'Ollama'), ' and open it once.'), el('li', null, 'Press Save below.'), el('li', null, 'Press Download, which appears once Ollama answers. It’s about 1.4 GB.')),
-      ai.kind === 'ollama' && el('ul.list', null, state.servers.map((s) => el('li', null, el('span.dot' + (s.up ? '' : '.bad')), el('.grow', null, s.url, el('p.dim.small', null, !s.up ? 'Not answering' : s.models.includes(state.model) ? 'Has the model' : 'Doesn’t have ' + state.model)),
-        s.up && !s.models.includes(state.model) && state.model && !(pull && !pull.error) ? el('span.end', null, action('Download', 'main', async () => changed(await call('download_model', { url: s.url }), 'Downloading.'), error)) : null))),
-      pull ? (pull.error ? el('p.error', null, 'Download failed: ' + pull.error) : el('div', null, el('p.dim.small', null, 'Downloading ' + pull.model + ': ' + pull.percent + '%'), bar(pull.percent))) : null,
+      using && el('ul.list', null, state.servers.map((s) => el('li', null, el('span.dot' + (s.up ? '' : '.bad')), el('.grow', null, s.url, el('p.dim.small', null, !s.up ? 'Not answering' : s.models.includes(wanted) ? 'Has the model' : 'Doesn’t have ' + wanted)),
+        s.up && !s.models.includes(wanted) && wanted && !(pull && !pull.error) ? el('span.end', null, action('Download', 'main', async () => changed(await call('download_model', { url: s.url, spare }), 'Downloading.'), error)) : null))),
+      pull && using ? (pull.error ? el('p.error', null, 'Download failed: ' + pull.error) : el('div', null, el('p.dim.small', null, 'Downloading ' + pull.model + ': ' + pull.percent + '%'), bar(pull.percent))) : null,
       servers.node, model.node,
       el('label.check', null, photos, el('span', null, 'Let it look at photos', el('div.dim.small', null, 'Only for models that can, such as qwen3-vl. They stay on your own computers. Slow without a graphics card.'))),
-      error, el('.row', null, action(ai.kind === 'ollama' ? 'Save' : 'Save and use', 'main', async () => changed(await call('save_model', { servers: servers.input.value, model: model.input.value, pictures: photos.checked }), 'Saved.'), error))];
+      error, el('.row', null, action(using ? 'Save' : spare ? 'Save as fallback' : 'Save and use', 'main', async () => changed(await call('save_model', { servers: servers.input.value, model: model.input.value, pictures: photos.checked, spare }), 'Saved.'), error))];
   };
   const remote = (name) => {
-    const p = ai.providers[name], list = el('datalist', { id: 'models' }), using = ai.kind === name;
+    const p = ai.providers[name], listed = spare ? 'models2' : 'models', list = el('datalist', { id: listed }), using = now === name, both = spare && main !== 'ollama';
     const url = name === 'custom' && field('Address', { value: p.url, placeholder: 'https://api.groq.com/openai/v1', autocapitalize: 'off' });
     const account = name === 'cloudflare' && field('Account ID', { value: p.account, autocapitalize: 'off' }, 'the 32 characters after dash.cloudflare.com/');
     const key = field(name === 'cloudflare' ? 'API token' : 'API key', { type: 'password', autocomplete: 'off', placeholder: p.saved ? 'Saved. Leave empty to keep it' : '' }, name === 'custom' ? 'if it needs one' : '');
-    const model = field('Model', { value: p.model, autocapitalize: 'off', list: 'models' });
+    const model = field('Model', { value: p.model, autocapitalize: 'off', list: listed });
     const facts = el('input', { type: 'checkbox', checked: ai.facts }), agree = el('input', { type: 'checkbox', checked: using }), photos = el('input', { type: 'checkbox', checked: p.pictures });
     const typed = () => ({ name, key: key.input.value, url: url ? url.input.value : '', account: account ? account.input.value : '', model: model.input.value });
-    return [using && ai.problem ? el('p.error', null, 'The latest message got no suggestions: ' + ai.problem + '.') : null,
+    return [using && !spare && ai.problem ? el('p.error', null, 'The latest message got no suggestions: ' + ai.problem + '.') : null,
       el('p', null, AI_HELP[name].map((x) => (Array.isArray(x) ? out(...x) : x))),
       url && url.node, account && account.node, key.node, model.node, list,
       el('.row', null, action('List its models', '', async () => {
@@ -566,17 +571,23 @@ function aiCard() {
         toast(found.length + ' found. Clear the Model box to see them.');
         model.input.focus();
       }, error)),
-      el('.warning', null, el('b', null, 'Your messages leave your own computers.'), el('p.small', null, 'Each time one opens on the watch, it and the few before it go to ' + p.company + '. Names of the people are left out, but not what they wrote. Messages that look like they hold a password or code are left out, but it can’t spot every one.'),
-        el('label.check', null, agree, el('span', null, 'I understand')), el('label.check', null, facts, el('span', null, 'Also send what my calendar and the weather say', el('div.dim.small', null, 'Only when a message is about them, and only busy or free, or the time of an event it names.'))),
-        el('label.check', null, photos, el('span', null, 'Also send photos people send me', el('div.dim.small', null, 'The newest one in a message you open goes to ' + p.company + '. If the Pebble app is set to describe photos, so do the last 3 in a chat you open. Photos can show faces, homes, documents and codes, and nothing is hidden first. Turns itself off if the model can’t look at them.')))),
+      el('.warning', null, el('b', null, 'Your messages leave your own computers.'), el('p.small', null, (spare ? 'When the main model fails on one that you’ve opened, it and the few before it go to ' : 'Each time one opens on the watch, it and the few before it go to ') + p.company + '. Names of the people are left out, but not what they wrote. Messages that look like they hold a password or code are left out, but it can’t spot every one.'),
+        el('label.check', null, agree, el('span', null, 'I understand')), both ? el('p.dim.small', null, ai.facts ? 'What your calendar and the weather say goes too, as you chose for the main model.' : 'What your calendar and the weather say stays here, as you chose for the main model.')
+          : el('label.check', null, facts, el('span', null, 'Also send what my calendar and the weather say', el('div.dim.small', null, 'Only when a message is about them, and only busy or free, or the time of an event it names.' + (!spare && ai.providers[ai.fallback.kind] ? ' Counts for your fallback model too.' : '')))),
+        el('label.check', null, photos, el('span', null, 'Also send photos people send me', el('div.dim.small', null, 'The newest one in a message you open goes to ' + p.company + '. ' + (spare ? 'If the Pebble app is set to describe photos, so do those that the main model may look at and couldn’t describe.' : 'If the Pebble app is set to describe photos, so do the last 3 in a chat you open.') + ' Photos can show faces, homes, documents and codes, and nothing is hidden first. Turns itself off if the model can’t look at them.')))),
       error,
-      el('.row', null, action(using ? 'Test and save' : 'Test and use', 'main', async () => changed(await call('save_ai', { ...typed(), agree: agree.checked, facts: facts.checked, pictures: photos.checked }), 'Saved.'), error),
+      el('.row', null, action(using ? 'Test and save' : spare ? 'Test and use as fallback' : 'Test and use', 'main', async () => changed(await call('save_ai', { ...typed(), agree: agree.checked, facts: facts.checked, pictures: photos.checked, spare }), 'Saved.'), error),
         p.saved && action('Remove', 'danger', async () => { if (await sure('Remove ' + p.title + ' and its saved key?', 'Remove')) changed(await call('forget_ai', { name }), 'Removed.'); }, error))];
   };
-  const pick = choose('Suggest replies with', options, ai.kind, (kind) => {
+  const pick = choose(spare ? 'If that fails, use' : 'Suggest replies with', options, now, (kind) => {
     error.textContent = '';
     panel.replaceChildren(...(kind === 'off' ? off() : kind === 'ollama' ? local() : remote(kind)).filter(Boolean));
   });
+  if (spare) {
+    const ready = now === 'ollama' ? state.servers.some((s) => s.up && s.models.includes(ai.fallback.model)) : now !== 'off' && ai.providers[now].ready;
+    return card('Fallback model', 'Optional. Steps in if the main model fails, or says nothing for ' + ai.fallback.after + ' seconds', now === 'off' ? pill('Off') : ready ? pill('Ready', 'good') : pill('Not ready', 'bad'),
+      ai.fallback.used && el('p', null, 'It answered the latest message: ' + ai.fallback.used + '.'), pick.node, panel);
+  }
   const [look, text] = aiStatus();
   return card('AI model', 'Optional. Reads each message and offers three replies', pill(text, look), pick.node, panel);
 }

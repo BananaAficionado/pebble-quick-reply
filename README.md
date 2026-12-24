@@ -43,7 +43,7 @@ Then, for all of them:
 ## What it does
 
 - **Suggests replies that fit.** An AI model reads the message and offers three. It can run on your own computer, or come from Claude,
-  ChatGPT, Gemini, Cloudflare and others. It's optional.
+  ChatGPT, Gemini, Cloudflare and others, with a second model for when the first one fails. It's optional.
 - **Takes dictation**, using the watch's own.
 - **Shows photos** as a small picture, or as a description from an AI model that can look at them. Both are off until you choose one.
   [More](docs/models.md#photos)

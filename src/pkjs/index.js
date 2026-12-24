@@ -284,7 +284,8 @@ var commands = {
     });
   },
   suggest: function (seq, id) {
-    request({ op: 'suggestions', id: id }, 30000, function (error, r) {
+    // As long as the server gives two models, one after the other.
+    request({ op: 'suggestions', id: id }, 50000, function (error, r) {
       answer('suggest', seq, id, null, error ? '' : pack(r.suggestions.map(function (s) { return [clean(s, 120)]; })));
     });
   },

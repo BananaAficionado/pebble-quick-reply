@@ -23,7 +23,8 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from . import cloud, context
-from .host import DEFAULT_CANNED, addresses, connectors, listed, suggester
+from .host import DEFAULT_CANNED, addresses, connectors, fallback, listed, suggester
+from .fallback import PATIENCE
 from .matrix import CONNECTING, Bridge, Refused
 from .model import Message, Offline, Uncertain
 from .suggest import can_see
@@ -362,15 +363,33 @@ class Page:
 
     # Suggestions
 
-    def save_model(self, servers="", model="", pictures=False, **_):
+    def save_model(self, servers="", model="", pictures=False, spare=False, **_):
+        """`spare` makes it the fallback, and leaves the main model as it is."""
         urls = listed(servers.replace("\n", ","))
         if any(not re.fullmatch(r"https?://[^\s/@?#]+/?", u) for u in urls):
             raise Wrong("Each address should look like http://100.x.y.z:11434")
         model = model.strip()
         seen = bool(pictures and model) and any(can_see(u, model) for u in urls)
-        state = self._apply({"QR_AI": "ollama", "OLLAMA_URLS": ",".join(urls), "OLLAMA_MODEL": model, "OLLAMA_PICTURES": model if seen else ""},
-                            "Changed the AI model")
+        if spare:
+            self._can_spare("ollama", model)
+            if not urls or not model:
+                raise Wrong("Enter a server and a model.")
+            state = self._apply({"QR_AI_FALLBACK": "ollama", "OLLAMA_URLS": ",".join(urls), "OLLAMA_FALLBACK_MODEL": model,
+                                 "OLLAMA_FALLBACK_PICTURES": model if seen else ""}, "Changed the fallback model")
+        else:
+            state = self._apply({"QR_AI": "ollama", "OLLAMA_URLS": ",".join(urls), "OLLAMA_MODEL": model, "OLLAMA_PICTURES": model if seen else ""},
+                                "Changed the AI model")
         return dict(state, message="Saved. Photos stay off: no server has that model yet, or it can't look at them.") if pictures and not seen else state
+
+    def _can_spare(self, name, model=""):
+        env = self._env()
+        if not suggester(env):
+            raise Wrong("Set up the main model first.")
+        if name == cloud.chosen(env) and (name != "ollama" or model == env.get("OLLAMA_MODEL")):
+            raise Wrong("That's already your main model. Choose another one to fall back on.")
+
+    def no_fallback(self, **_):
+        return self._apply({"QR_AI_FALLBACK": ""}, "Turned the fallback model off")
 
     def _ai(self, env):
         """Which model is in use and what's saved for each kind. Never a key."""
@@ -386,6 +405,9 @@ class Page:
                 "account": cloud.setting(env, name, "ACCOUNT") if name == "cloudflare" else "", "url": cloud.setting(env, name, "URL") if name == "custom" else "",
                 "pictures": cloud.sees(env, name) and (name != kind or getattr(self._host.service.suggester, "pictures", False))}
         out["month"] = self._host.stats.month(kind) if kind in cloud.PROVIDERS else None
+        local = env.get("OLLAMA_FALLBACK_MODEL", "")
+        out["fallback"] = {"kind": fallback(env), "model": local, "pictures": bool(local) and env.get("OLLAMA_FALLBACK_PICTURES") == local,
+                           "used": getattr(self._host.service.suggester, "used", ""), "after": PATIENCE}
         return out
 
     def ai_off(self, **_):
@@ -423,14 +445,17 @@ class Page:
         except cloud.Refusal as e:
             raise Wrong("%s." % e) from None
 
-    def save_ai(self, name="", key="", account="", url="", model="", facts=False, agree=False, pictures=False, **_):
-        """Tries a provider with a made-up message, and uses it from then on if that works."""
+    def save_ai(self, name="", key="", account="", url="", model="", facts=False, agree=False, pictures=False, spare=False, **_):
+        """Tries a provider with a made-up message, and uses it from then on if that works. `spare` makes it the
+        fallback, and leaves the main model as it is."""
         changes, env = self._cloud(name, key, account, url, model)
         if not changes["QR_%s_MODEL" % name.upper()]:
             raise Wrong("Enter the model's name.")
         away = name != "custom" or not cloud.private(urlsplit(changes["QR_CUSTOM_URL"]).hostname)
         if away and not agree:
             raise Wrong("Tick the box first.")
+        if spare:
+            self._can_spare(name)
         why = {}
         try_it = cloud.Cloud(cloud.account(env, name), stats=self._host.stats)
         if not try_it("Sam", [Message("try", "Are you free for lunch tomorrow?", int(time.time()))], why):
@@ -443,8 +468,10 @@ class Page:
             except cloud.Refusal as e:
                 told = " Photos stay off: %s." % e
         changes["QR_%s_PICTURES" % name.upper()] = try_it.model if seen else ""
-        changes.update(QR_AI=name, QR_AI_FACTS="1" if facts else "0")
-        state = self._apply(changes, "Changed the AI model to %s" % cloud.PROVIDERS[name]["title"])
+        if not (spare and cloud.chosen(env) in cloud.PROVIDERS):  # One choice for both, made with the main one.
+            changes["QR_AI_FACTS"] = "1" if facts else "0"
+        changes["QR_AI_FALLBACK" if spare else "QR_AI"] = name
+        state = self._apply(changes, "Changed the %s to %s" % ("fallback model" if spare else "AI model", cloud.PROVIDERS[name]["title"]))
         return dict(state, message="Working. It took %.1f seconds.%s" % (took, told))
 
     def forget_ai(self, name="", **_):
@@ -453,6 +480,8 @@ class Page:
         blank = {"QR_%s_%s" % (name.upper(), what): "" for what in ("KEY", "ADMIN_KEY", "MODEL", "ACCOUNT", "URL", "PICTURES")}
         if cloud.chosen(self._env()) == name:
             blank["QR_AI"] = "off"
+        if self._env().get("QR_AI_FALLBACK") == name:
+            blank["QR_AI_FALLBACK"] = ""
         return self._apply(blank, "Removed %s" % cloud.PROVIDERS[name]["title"])
 
     # Usage
@@ -498,12 +527,13 @@ class Page:
         self._host.note("Cleared the AI usage figures")
         return self.state()
 
-    def download_model(self, url="", **_):
+    def download_model(self, url="", spare=False, **_):
         env = self._env()
-        if url not in listed(env.get("OLLAMA_URLS")) or not env.get("OLLAMA_MODEL"):
+        model = env.get("OLLAMA_FALLBACK_MODEL" if spare else "OLLAMA_MODEL")
+        if url not in listed(env.get("OLLAMA_URLS")) or not model:
             raise Wrong("Save the model first.")
         try:
-            self._host.download(url, env["OLLAMA_MODEL"])
+            self._host.download(url, model)
         except ValueError as e:
             raise Wrong("%s." % e) from None
         return self.state()

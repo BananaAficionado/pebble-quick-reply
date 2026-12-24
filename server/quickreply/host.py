@@ -11,6 +11,7 @@ from collections import deque
 
 from . import cloud, context
 from .demo import Trial
+from .fallback import Fallback
 from .secure import Channel
 from .service import Service
 from .stats import Stats
@@ -45,18 +46,33 @@ def connectors(env, folder=None):
     return out
 
 
+def fallback(env):
+    """Which kind of model steps in when the chosen one fails, or "" for none. It can't be the same one again."""
+    kind, first = env.get("QR_AI_FALLBACK", ""), cloud.chosen(env)
+    if first == "off" or kind not in ("ollama", *cloud.PROVIDERS):
+        return ""
+    return "" if kind == first and (kind != "ollama" or env.get("OLLAMA_FALLBACK_MODEL") == env.get("OLLAMA_MODEL")) else kind
+
+
 def suggester(env, phone_place=lambda: None, stats=None, note=None):
     """Whatever suggests replies, or None if that's off or not set up."""
     kind = cloud.chosen(env)
     if kind == "off":
         return None
-    if kind == "ollama":
-        urls, model = listed(env.get("OLLAMA_URLS")), env.get("OLLAMA_MODEL")
-        return Ollama(urls, model, context=context.build(env, phone_place), facts_model=env.get("OLLAMA_FACTS_MODEL"),
-                      stats=stats, pictures=env.get("OLLAMA_PICTURES") == model) if urls and model else None
-    place = cloud.account(env, kind)
-    return cloud.Cloud(place, context.build(env, phone_place), env.get("QR_AI_FACTS") == "1", stats, int(env.get("QR_AI_LIMIT") or 0),
-                       note=note) if place and place["model"] else None
+    known = context.build(env, phone_place)
+
+    def made(kind, setting):
+        if kind == "ollama":
+            urls, model = listed(env.get("OLLAMA_URLS")), env.get("OLLAMA_%sMODEL" % setting)
+            return Ollama(urls, model, context=known, facts_model=env.get("OLLAMA_FACTS_MODEL"),
+                          stats=stats, pictures=env.get("OLLAMA_%sPICTURES" % setting) == model) if urls and model else None
+        place = cloud.account(env, kind)
+        return cloud.Cloud(place, known, env.get("QR_AI_FACTS") == "1", stats, int(env.get("QR_AI_LIMIT") or 0),
+                           note=note) if place and place["model"] else None
+
+    first = made(kind, "")
+    second = made(fallback(env), "FALLBACK_") if first and fallback(env) else None
+    return Fallback(first, second, note) if second else first
 
 
 def own_address(towards):
@@ -112,7 +128,7 @@ class Host:
 
     @property
     def model_problem(self):
-        """Why the latest message got no suggestions from a cloud model."""
+        """Why the latest message got no suggestions, if that's known."""
         return getattr(self.service.suggester, "problem", "")
 
     def note(self, text, bad=False):

@@ -101,6 +101,30 @@ Choose **Another server** for anything that speaks OpenAI's chat API, and enter 
 Then enter its key, if it needs one, and the model's name. LM Studio and BlueBubbles both use port 1234, so change one of them if you
 run both.
 
+## A fallback model
+
+A second model can step in when the first one fails. Choose it under **Suggestions**, in **Fallback model**. It can be on your own
+computer, another model there, or a cloud one. For example, Gemini first, and your own computer when Gemini has a problem.
+
+It steps in when the main model:
+
+- can't be reached, or gives an error
+- gives nothing usable
+- has reached its [monthly limit](#set-a-limit)
+- hasn't answered after **15 seconds**. The main model can still finish, and the first answer is used
+
+If neither has answered after 40 seconds, the watch offers dictation and your quick replies, as it does without a model.
+
+> [!TIP]
+> A fallback on your own computer is loaded when it's needed, so its first answer can be slow. Quick Reply starts loading it after
+> 5 seconds of waiting.
+
+> [!IMPORTANT]
+> With a cloud fallback, a message goes to that company only when your main model fails on one that you've opened. You're asked to agree
+> first, as with any cloud model. [Photos](#photos) are a separate choice for each model.
+
+**Suggestions** says when the fallback answered the latest message, and why. **AI usage** counts each model separately.
+
 ## Photos
 
 Some models can look at a photo somebody sends you and suggest replies that fit it. **This is off until you turn it on**, separately for
@@ -196,7 +220,9 @@ These can be set as environment variables instead. What's saved on the page wins
 | `QR_AI_FACTS` | `1` to send what the calendar and weather say |
 | `QR_CLAUDE_PICTURES` | The model's name, to let it see photos. It has to match the model in use. The same for the other providers. Not checked first |
 | `OLLAMA_PICTURES` | The same for your own Ollama servers |
-| `QR_AI_LIMIT` | The most tokens in a month |
+| `QR_AI_LIMIT` | The most tokens in a month, for each provider |
+| `QR_AI_FALLBACK` | The model that steps in: any of the values for `QR_AI`, except `off` |
+| `OLLAMA_FALLBACK_MODEL`, `OLLAMA_FALLBACK_PICTURES` | The model on your own Ollama servers when that's `ollama`, and the same name again to let it see photos |
 | `OLLAMA_URLS`, `OLLAMA_MODEL` | Your own Ollama servers and model |
 
 </details>

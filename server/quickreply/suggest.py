@@ -302,6 +302,7 @@ class Ollama:
     """Tries each server in turn, so a fast machine that is sometimes off can go first."""
 
     costs = False  # Runs at home, so it may work ahead.
+    title = "Your own model"
 
     def __init__(self, urls, model, timeout=45, context=None, facts_model=None, stats=None, pictures=False):
         # Ollama runs models tagged "cloud" on its own servers, which would send messages there.

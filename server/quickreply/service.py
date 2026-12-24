@@ -32,6 +32,8 @@ class Service:
         self._read = {}  # What had been said in each conversation when a watch last opened it.
         self._readers = ThreadPoolExecutor(8)
         self._model = ThreadPoolExecutor(1)
+        self._opened = ThreadPoolExecutor(2)  # For opened messages when there's a fallback, so none waits behind another.
+        self._early = set()  # Which suggestions were asked for ahead, without a fallback.
         self._looker = ThreadPoolExecutor(2)
         self._descriptions = OrderedDict()  # What photos show. In memory only, as messages are.
         self._thumbs, self._shrinking = OrderedDict(), threading.Lock()
@@ -53,6 +55,7 @@ class Service:
         self._readers.shutdown(wait=False)
         self._model.shutdown(wait=False)
         self._looker.shutdown(wait=False)
+        self._opened.shutdown(wait=False)
 
     def threads(self, max_age=10):
         with self._lock:
@@ -204,16 +207,24 @@ class Service:
                 return None, None
             time.sleep(pause)
 
-    def _job(self, thread):
-        key = (thread.id, thread.last_id)
+    def _job(self, thread, ahead=False):
+        """The suggestions for a conversation, asked for once. `ahead` is before anybody has opened the message."""
+        key, early = (thread.id, thread.last_id), getattr(self._suggester, "ahead", None)
         with self._lock:
             job = self._suggestions.get(key)
-            if job is None or (job.done() and (job.exception() or not job.result())):
-                job = self._model.submit(
-                    lambda: self._suggester(thread.name, self.messages(thread)))
-                self._suggestions[key] = job
-                while len(self._suggestions) > 40:
-                    self._suggestions.popitem(last=False)
+            if key in self._early and not ahead:
+                self._early.discard(key)
+                if not (job.done() and not job.exception() and job.result()):
+                    # That went without the fallback, which now gets its turn.
+                    begun = job
+                    job = self._suggestions[key] = self._opened.submit(lambda: self._suggester(thread.name, self.messages(thread), begun=begun))
+            elif job is None or (job.done() and (job.exception() or not job.result())):
+                ask = early if ahead and early else self._suggester
+                job = self._suggestions[key] = (self._opened if early and not ahead else self._model).submit(lambda: ask(thread.name, self.messages(thread)))
+                if ahead and early:
+                    self._early.add(key)
+            while len(self._suggestions) > 40:
+                self._early.discard(self._suggestions.popitem(last=False)[0])
             return job
 
     def rehearse(self):
@@ -224,17 +235,17 @@ class Service:
         if hasattr(self._suggester, "warm"):
             self._model.submit(self._suggester.warm)
         for text in REHEARSAL if self._suggester else ():
-            self._model.submit(self._suggester, "Sam", [Message("rehearsal", t, 0) for t in text.split("|")], None, False)
+            self._model.submit(getattr(self._suggester, "ahead", self._suggester), "Sam", [Message("rehearsal", t, 0) for t in text.split("|")], None, False)
 
     def _wants_reply(self, thread):
         return (self._suggester is not None and thread.can_reply and not thread.last_me
                 and (thread.id, thread.last_id) not in self._answered)
 
-    def suggestions(self, thread, wait=25):
+    def suggestions(self, thread, wait=None):
         if not self._wants_reply(thread):
             return []
         try:
-            return self._job(thread).result(timeout=wait)
+            return self._job(thread).result(timeout=wait or getattr(self._suggester, "wait", 25))
         except Exception:  # Canned replies still work without the model.
             return []
 
@@ -273,7 +284,7 @@ class Service:
                 threads, _ = self.threads(max_age=0)
                 for t in [t for t in threads if ahead and not t.archived and time.time() - t.ts < 3600][:3]:
                     if self._wants_reply(t):
-                        self._job(t)
+                        self._job(t, ahead=True)
             except Exception as e:
                 print("poll: %s" % type(e).__name__, flush=True)
             self._stopped.wait(self._poll_seconds)
