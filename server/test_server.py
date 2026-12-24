@@ -1724,7 +1724,7 @@ class Pairing(unittest.TestCase):
 
     def test_the_watch_shows_a_code_for_the_guide(self):
         import segno
-        code = Path(__file__).parents[1].joinpath("src/c/setup.c").read_text()
+        code = Path(__file__).parents[1].joinpath("src/c/setup.c").read_text("utf-8")
         rows = [int(x, 16) for x in re.findall(r"0x([0-9a-f]{8})", code)]
         link = re.search(r"// QR: (\S+)", code).group(1)
         want = segno.make(link, error="m", micro=False).matrix
@@ -1970,11 +1970,11 @@ class ManagementPage(unittest.TestCase):
 
     def test_both_pages_show_the_same_shortcut(self):
         here = Path(__file__).parent
-        picture = (here / "quickreply/static/shortcut.svg").read_text().strip()
+        picture = (here / "quickreply/static/shortcut.svg").read_text("utf-8").strip()
         with urllib.request.urlopen(self.url + "/shortcut.svg", timeout=5) as r:
             self.assertEqual((r.headers["Content-Type"], r.read().decode().strip()), ("image/svg+xml", picture))
         if (here / "../config.html").exists():
-            self.assertIn(picture, (here / "../config.html").read_text())
+            self.assertIn(picture, (here / "../config.html").read_text("utf-8"))
 
     def test_demo_turns_off_and_on(self):
         self.sign_in()
