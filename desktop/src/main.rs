@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use tauri::ipc::{Invoke, InvokeBody, InvokeError};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
@@ -223,13 +224,12 @@ fn build_panel(app: &AppHandle) -> tauri::Result<()> {
 // What the panel and the waiting page can ask for.
 
 /// Whether the server runs, and what the management page's own state says.
-#[tauri::command(async)]
-fn glance(app: AppHandle) -> Value {
-    let server = &shell(&app).server;
+fn glance(app: &AppHandle) -> Value {
+    let server = &shell(app).server;
     let mut out = json!({
-        "running": server.running(), "starting": server.starting() || shell(&app).updating.load(Ordering::SeqCst), "error": server.error(), "mac": cfg!(target_os = "macos"),
+        "running": server.running(), "starting": server.starting() || shell(app).updating.load(Ordering::SeqCst), "error": server.error(), "mac": cfg!(target_os = "macos"),
         "version": app.package_info().version.to_string(),
-        "prefs": {"login": pref(&app, "login"), "awake": pref(&app, "awake"), "dock": pref(&app, "dock")},
+        "prefs": {"login": pref(app, "login"), "awake": pref(app, "awake"), "dock": pref(app, "dock")},
     });
     if server.running() {
         out["state"] = server.ask("state", json!({})).unwrap_or(Value::Null);
@@ -237,21 +237,38 @@ fn glance(app: AppHandle) -> Value {
     out
 }
 
-#[tauri::command(async)]
-fn send_test(app: AppHandle) -> Result<Value, String> {
-    shell(&app).server.ask("send_test", json!({}))
-}
-
-#[tauri::command(async)]
-fn choose(app: AppHandle, what: String, on: bool) {
-    let inner = app.clone();
-    let _ = app.run_on_main_thread(move || set_pref(&inner, &what, on));
-}
-
-#[tauri::command(async)]
-fn act(app: AppHandle, what: String) {
-    let inner = app.clone();
-    let _ = app.run_on_main_thread(move || run(&inner, &what));
+/// Answers those two pages. The work is done on its own thread, as the server can be slow, but the answer goes out
+/// from the main one. A page that's replaced meanwhile is dropped there too, and answering a dropped page from
+/// any other thread can end the app on a Mac: https://github.com/tauri-apps/wry/issues/1822
+fn answer(invoke: Invoke<Wry>) -> bool {
+    let (message, resolver) = (invoke.message, invoke.resolver);
+    let app = message.webview_ref().app_handle().clone();
+    let asked = message.command().to_string();
+    if !matches!(asked.as_str(), "glance" | "send_test" | "choose" | "act") {
+        return false;
+    }
+    let with = match message.payload() {
+        InvokeBody::Json(v) => v.clone(),
+        _ => Value::Null,
+    };
+    std::thread::spawn(move || {
+        let what = with["what"].as_str().unwrap_or("").to_string();
+        let done = match asked.as_str() {
+            "glance" => Ok(glance(&app)),
+            "send_test" => shell(&app).server.ask("send_test", json!({})),
+            _ => Ok(Value::Null),
+        };
+        let inner = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            match asked.as_str() {
+                "choose" => set_pref(&inner, &what, with["on"] == true),
+                "act" => run(&inner, &what),
+                _ => {}
+            }
+            resolver.respond(done.map_err(InvokeError::from));
+        });
+    });
+    true
 }
 
 /// Everything the menu and the panel's buttons do.
@@ -410,7 +427,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
-        .invoke_handler(tauri::generate_handler![glance, send_test, choose, act])
+        .invoke_handler(answer)
         .manage(Shell {
             server: Server::default(),
             panel_hidden: Mutex::new(Instant::now() - Duration::from_secs(9)),
