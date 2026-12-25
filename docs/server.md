@@ -247,6 +247,8 @@ The watch then says it wasn't sent.
 
 - A post that mentions you or answers you is shown as `#general · Sam`. Your reply answers that post, in the channel. `@everyone` and roles
   don't count.
+- Photos in that post are shown above its words. In direct messages and threads they come after the words, as in Discord.
+- A photo or video marked as a spoiler is only named, and no model sees it.
 - A thread you started, wrote in or were mentioned in is a conversation of its own. Your reply goes to the thread.
 - A thread isn't shown if it hangs from a post older than the bridge knows, if you only joined it without writing, or if it's in a forum.
 - Announcement channels have no way to reply. Discord doesn't tell the bridge where else you can't write. If it refuses a reply, the watch

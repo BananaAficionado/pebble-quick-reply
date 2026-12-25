@@ -33,6 +33,7 @@ MEDIA = {"m.image": "[Photo]", "m.video": "[Video]", "m.audio": "[Voice message]
 STATUS = "com.beeper.message_send_status"
 TIMER = "com.beeper.disappearing_timer"
 ONCE = "com.beeper.view_limited"  # On a photo or video that its sender lets you see once, or for a moment.
+SPOILER = "page.codeberg.everypizza.msc4193.spoiler"  # On what its sender covered up, in Discord.
 CONNECTING = "it's still connecting"
 MISSING = "the %s bridge isn't running"
 
@@ -106,6 +107,7 @@ class Room:
         self.asked = OrderedDict()  # Those that mention or answer me, and my own.
         self.mentions = 0  # How many of those are unread.
         self.server = False  # Whether it's a channel of a Discord server. Only those have the rest:
+        self.asking = OrderedDict()  # Who sent each post that mentions me, and exactly when: its event ID.
         self.posts = OrderedDict()  # The latest, to know who started a thread.
         self.talks = OrderedDict()  # Threads: the ID of the post each hangs from: Talk.
         self.refused = set()  # Where a reply wasn't allowed: "" for the channel, or a thread.
@@ -153,6 +155,10 @@ class Room:
                 self.posts[message.id] = message
                 while len(self.posts) > KEEP_POSTS:
                     self.posts.popitem(last=False)
+                if asked:
+                    self._note(event)
+                else:
+                    self.beside(event)
             for kept in (self.events, self.asked) if asked else (self.events,):
                 kept[message.id] = message
                 while len(kept) > KEEP_MESSAGES:
@@ -165,6 +171,20 @@ class Room:
     def _for_me(event):
         # The bridges also count an answer to something of mine as a mention.
         return event["sender"] == ME or ME in ((event["content"].get("m.mentions") or {}).get("user_ids") or [])
+
+    def _note(self, event):
+        self.asking[event["sender"], event["origin_server_ts"]] = event["event_id"]
+        while len(self.asking) > KEEP_MESSAGES:
+            self.asking.popitem(last=False)
+
+    def beside(self, event):
+        """Keeps a photo or file that was posted with a mention of me. The bridge makes each a message of its own, from the
+        same moment, and only the first has the mention. They go before it, so what was asked stays the latest."""
+        about = self.asking.get((event["sender"], event["origin_server_ts"]))
+        if about in self.asked and event["event_id"] not in self.asked and event["content"].get("msgtype") in MEDIA:
+            kept = list(self.asked.items())
+            kept.insert([i for i, _ in kept].index(about), (event["event_id"], self._message(event)))
+            self.asked = OrderedDict(kept[-KEEP_MESSAGES:])
 
     def _in_thread(self, root, message, asked):
         talk = self.talks.setdefault(root, Talk())
@@ -213,15 +233,18 @@ class Room:
                        self._until(event))
 
     def remember(self, event):
-        """A mention from before anything else that's known here."""
+        """A mention from before anything else that's known here. True if there may be photos with it, to look for."""
         if event["type"] == "m.room.message" and event["event_id"] not in self.asked and event["content"].get("body") \
                 and self._for_me(event) and not 0 < self._until(event) <= time.time():
             relation = event["content"].get("m.relates_to") or {}
             if self.server and relation.get("rel_type") == "m.thread":
                 self._in_thread(relation["event_id"], self._message(event), True)
-                return
+                return False
             self.asked[event["event_id"]] = self._message(event)
             self.asked = OrderedDict(sorted(self.asked.items(), key=lambda kept: kept[1].ts)[-KEEP_MESSAGES:])
+            self._note(event)
+            return self.server
+        return False
 
     @staticmethod
     def _bot(sender):
@@ -234,13 +257,15 @@ class Room:
             return body or "[Message]"
         if ONCE in content:
             return "[View-once %s" % MEDIA[kind][1:].lower()
+        if content.get(SPOILER):  # Without the caption, which here says what it shows.
+            return "[Spoiler %s" % MEDIA[kind][1:].lower()
         # A caption comes as the body, with the file's name beside it.
         caption = body if content.get("filename") and content["filename"] != body else ""
         return ("%s %s" % (MEDIA[kind], caption)).strip()
 
     def _picture(self, content):
         address = str(content.get("url") or "")
-        if self._fetch and ONCE not in content and content.get("msgtype") == "m.image" and re.fullmatch(r"mxc://[A-Za-z0-9.:-]+/[A-Za-z0-9_=-]+", address):
+        if self._fetch and ONCE not in content and not content.get(SPOILER) and content.get("msgtype") == "m.image" and re.fullmatch(r"mxc://[A-Za-z0-9.:-]+/[A-Za-z0-9_=-]+", address):
             return lambda: self._fetch(address)
         return None
 
@@ -332,9 +357,19 @@ class Matrix:
     def _look_back(self):
         """Finds older mentions, which a busy room's latest messages may not reach back to."""
         for one in self._call("GET", "notifications", only="highlight", limit=50).get("notifications") or []:
+            room_id, event = one["room_id"], one["event"]
             with self._changed:
-                if one["room_id"] in self._rooms:
-                    self._rooms[one["room_id"]].remember(one["event"])
+                more = room_id in self._rooms and self._rooms[room_id].remember(event)
+            if not more:
+                continue
+            try:
+                near = self._call("GET", "rooms/%s/context/%s" % (urllib.parse.quote(room_id, safe=""), urllib.parse.quote(event["event_id"], safe="")), limit=20)
+            except Refused:
+                continue  # The message store has forgotten it.
+            with self._changed:
+                for after in near.get("events_after") or []:
+                    if room_id in self._rooms and after["type"] == "m.room.message" and after["content"]:
+                        self._rooms[room_id].beside(after)
 
     def _find_starts(self):
         """Gets the post that each thread hangs from, where that's from before this started."""

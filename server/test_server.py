@@ -1049,6 +1049,46 @@ class DiscordRooms(InRooms):
         self.matrix._look_back()
         self.assertEqual(self.listed(), [("#general \u00b7 Kim", "@me?", True)])
 
+    def photo(self, event_id, who=SAM, at=0, root=None, **more):
+        return self.said(event_id, "p.jpg", who, root, at, msgtype="m.image", url="mxc://quickreply.local/abcdefgh", **more)
+
+    def test_photos_posted_with_a_mention_come_with_it(self):
+        self.take(self.photo("$0", at=-5), self.said("$1", "@me, which one?", **self.ASKED), self.photo("$2"), self.photo("$3", self.KIM), self.photo("$4"),
+                  self.said("$5", "The red one", self.KIM), self.photo("$6", at=1))
+        thread, = self.chats.threads()
+        self.assertEqual((thread.name, thread.preview, thread.last_id), ("#general \u00b7 Sam", "@me, which one?", "$1"))
+        shown = self.chats.messages(thread)
+        self.assertEqual([(m.id, m.text, bool(m.picture)) for m in shown], [("$2", "[Photo]", True), ("$4", "[Photo]", True), ("$1", "@me, which one?", False)])
+        self.assertEqual([m.id for m in suggest.waiting_for(shown, {}).photos if m.picture], ["$2", "$4"])
+        self.chats.send(thread, "This")
+        self.assertEqual(self.sent[-1]["m.relates_to"], {"m.in_reply_to": {"event_id": "$1"}})
+        self.take({"type": "m.room.redaction", "redacts": "$2", "content": {}, "sender": self.SAM, "event_id": "$7"})
+        self.assertEqual([m.id for m in self.chats.messages(thread)][:2], ["$4", "$1"])
+
+    def test_photos_with_a_mention_from_before_it_started(self):
+        self.take(self.said("$9", "Chatter", at=9))
+        asked = []
+
+        def call(method, path, **query):
+            asked.append(path)
+            if path == "notifications":
+                return {"notifications": [{"room_id": self.ROOM, "event": self.said("$1", "@me?", **self.ASKED)},
+                                          {"room_id": self.ROOM, "event": self.said("$7", "@me, gone?", at=3, **self.ASKED)}]}
+            if path.endswith("%247"):
+                raise Refused(404, "Not found")
+            return {"events_after": [self.photo("$2"), self.photo("$3", at=1), self.state("m.room.name", "", {"name": "x"})]}
+        self.matrix._call = call
+        self.matrix._look_back()
+        self.assertEqual(len(asked), 3)
+        self.assertEqual([m.id for m in self.chats.messages(self.chats.threads()[0])], ["$2", "$1", "$7"])
+
+    def test_spoilers_stay_covered(self):
+        hidden = {"page.codeberg.everypizza.msc4193.spoiler": True, "body": "Who wins", "filename": "SPOILER_p.jpg"}
+        self.take(self.said("$1", "@me look", **self.ASKED), dict(self.photo("$2"), content=dict(self.photo("$2")["content"], **hidden)),
+                  dict(self.photo("$3"), content=dict(self.photo("$3")["content"], msgtype="m.video", **hidden)))
+        shown = self.chats.messages(self.chats.threads()[0])
+        self.assertEqual([(m.text, m.picture) for m in shown], [("[Spoiler photo]", None), ("[Spoiler video]", None), ("@me look", None)])
+
     def test_nothing_is_sent_to_a_thread_that_is_gone(self):
         self.take(self.said("$1", "Help", self.ME), self.said("$2", "What with?", self.KIM, "$1", 1))
         thread, = self.chats.threads()
