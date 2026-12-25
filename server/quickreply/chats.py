@@ -37,6 +37,9 @@ BRIDGES = {
         "device_name": "Quick Reply",  # What Signal lists it as, under Linked devices.
         "displayname_template": '{{or .ContactName .ProfileName .PhoneNumber "Unknown"}}',
         "number_in_topic": False}, "bridge": {"view_limited_media": True}},  # Marks what may be seen once, so it isn't shown.
+    "instagram": {"title": "Instagram", "port": 29330, "network": {
+        "displayname_template": '{{or .DisplayName .Username "Unknown"}}',
+        "disable_view_once": True, "thread_backfill": {"batch_count": 0}}},
 }
 # A deleted or disappearing message goes from the disk too, within minutes, and isn't copied to an index for searching.
 FORGETTING = {"redaction_retention_period": "1m", "enable_search": False}

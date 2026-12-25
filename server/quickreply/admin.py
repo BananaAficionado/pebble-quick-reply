@@ -343,7 +343,7 @@ class Page:
                 shown["code"] = ""
         else:
             shown["url"] = part.get("url", "")
-            shown["fields"] = [{k: f.get(k) for k in ("id", "type", "name", "description", "options", "default_value", "pattern")} for f in part.get("fields") or []]
+            shown["fields"] = [{k: f.get(k) for k in ("id", "type", "name", "description", "options", "default_value", "pattern", "required")} for f in part.get("fields") or []]
             # A captcha's picture. Only plain images: anything else could carry more than a picture.
             shown["pictures"] = ["data:%s;base64,%s" % (a["info"]["mimetype"], a["content"]) for a in part.get("attachments") or []
                                  if (a.get("info") or {}).get("mimetype") in ("image/png", "image/jpeg", "image/gif", "image/webp")

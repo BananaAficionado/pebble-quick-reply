@@ -143,6 +143,7 @@ Each is optional. Add the ones you want by name, then connect them under **Accou
 | Messenger | `messenger` | With your Facebook sign-in | Meta's terms don't allow unofficial apps. It may lock the account until you confirm it's you |
 | Telegram | `telegram` | As one more device, with a QR code, and [an ID you make](#telegram) | Allowed, but accounts that use other apps are watched. New ones are the most at risk |
 | Signal | `signal` | As a linked device, with a QR code | Its terms forbid use it hasn't authorised, and it may end anyone's access. The bridge's guide doesn't mention bans |
+| Instagram | `instagram` | With your Instagram sign-in | Meta's terms don't allow unofficial apps. It may lock the account until you confirm it's you or change your password |
 
 `./quick-reply chats` without a name adds WhatsApp and Messenger.
 
@@ -218,6 +219,16 @@ Quick Reply is one of your linked devices. If Signal offers to transfer your mes
 - For a photo or video that can be seen once, the watch only says that it came. Open it on your phone. Quick Reply's copy is deleted at once.
 
 The same goes for timers in the other services.
+
+### Instagram
+
+Turn on two-factor authentication before you connect it. Meta may ask you to confirm it's you, or to change your password. The bridge's
+authors [say more about this](https://docs.mau.fi/bridges/go/meta/authentication.html).
+
+- Message requests aren't shown. Accept one on your phone, and the conversation appears.
+- Creators' broadcast channels may be listed like any other conversation, as the bridge doesn't say which they are. If Instagram refuses a
+  reply there, the watch says so.
+- A photo or video that can be seen once is only named.
 
 ## Look after it
 

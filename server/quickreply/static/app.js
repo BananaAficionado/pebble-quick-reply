@@ -112,18 +112,23 @@ const RISK = {
   whatsapp: 'WhatsApp’s terms don’t allow unofficial apps. The people who make this bridge say using it shouldn’t get you banned by itself, but nobody can promise that. New accounts and internet phone numbers are the most at risk.',
   messenger: 'Meta’s terms don’t allow unofficial apps. It may lock your Facebook account until you confirm it’s you, so turn on two-factor authentication first.',
   telegram: 'Telegram lets other apps sign in, but watches the accounts that use them and can ban one that looks automated. An account you’ve used for a while is safest. Don’t connect a new one. Its terms also limit using messages with AI, so suggested replies are off for Telegram unless you turn them on.',
+  instagram: 'Meta’s terms don’t allow unofficial apps. It may lock your Instagram account until you confirm it’s you or change your password, so turn on two-factor authentication first. Don’t connect a new account, or one you can’t afford to lose.',
   signal: 'Signal has no official way for other apps to connect. Its terms forbid using it in ways it hasn’t authorised, and it may end anyone’s access. The bridge’s guide doesn’t mention bans, but nobody can promise there are none.',
 };
 const RISK_KEEP = ' Quick Reply only sends a reply you pick, in a conversation that already exists.';
 const WAYS = {
   qr: ['Scan a QR code', 'main'], phone: ['Use a phone number', ''],
   'messenger-lite-android': ['Sign in with Facebook', 'main'], facebook: ['Use a computer’s browser', ''],
+  android: ['Sign in with Instagram', 'main'], instagram: ['Use a computer’s browser', ''],
 };
 const ASKS = {
   'fi.mau.meta.messengerlite.email_password': 'Your usual Facebook sign-in. If you use two-factor authentication, the code comes next. It goes to Facebook through your own server, and your password isn’t kept.',
+  'fi.mau.meta.instagram.credentials': 'Your usual Instagram sign-in. If you use two-factor authentication, the code comes next. It goes to Instagram through your own server, and your password isn’t kept.',
 };
+// Whose app and website a sign-in is for.
+const META = { messenger: ['Facebook', 'facebook.com'], instagram: ['Instagram', 'instagram.com'] };
 const CHATS = [['whatsapp', 'WhatsApp', 'As a linked device, like WhatsApp Web'], ['messenger', 'Messenger', 'As one more place you’re signed in'],
-  ['telegram', 'Telegram', 'As one more device'], ['signal', 'Signal', 'As a linked device, like Signal Desktop']];
+  ['telegram', 'Telegram', 'As one more device'], ['signal', 'Signal', 'As a linked device, like Signal Desktop'], ['instagram', 'Instagram', 'As one more place you’re signed in']];
 // Where each app has its scanner.
 const SCAN = {
   whatsapp: 'WhatsApp, Settings, Linked Devices, Link a Device', telegram: 'Telegram, Settings, Devices, Link Desktop Device',
@@ -146,14 +151,16 @@ function telegramApp(error) {
 }
 function chat(name, title, about) {
   const a = state.accounts[name], error = problem(), panel = el('.signin'), agree = el('input', { type: 'checkbox' });
+  const [owner, site] = META[name] || [];
+  let last = '';  // The step before, which is asked again when something was wrong with it.
   let current = 0;  // Goes up when something else is started, so an old wait can't draw over it.
   const send = (step, fields) => call('chat_next', { name, login: step.login, step: step.step, txn: step.txn, kind: step.kind, fields });
   const stop = (step) => action('Cancel', '', async () => { current++; panel.replaceChildren(ways); await call('chat_cancel', { name, login: step.login }).catch(() => {}); }, error);
   const fail = (e) => {
     panel.replaceChildren(ways);
     // The bridge's own words for this don't say what to do next.
-    const stuck = /this bridge doesn.t support yet/.test(e.message), other = ways.querySelector('details');
-    error.textContent = stuck ? 'Facebook asked for a security check that can’t be done here. Open the Facebook app, approve anything it asks, then try once more. If it still refuses, use a computer’s browser instead.' : e.message;
+    const stuck = owner && /this bridge doesn.t support yet|this bridge cannot safely complete|cannot display that check yet/.test(e.message), other = ways.querySelector('details');
+    error.textContent = stuck ? owner + ' asked for a security check that can’t be done here. Open the ' + owner + ' app, approve anything it asks, then try once more. If it still refuses, use a computer’s browser instead.' : e.message;
     if (stuck && other) other.open = true;
   };
   const show = async (step, mine) => {
@@ -165,7 +172,8 @@ function chat(name, title, about) {
       try { await show(await send(step), mine); } catch (e) { if (mine === current) fail(e); }
       return;
     }
-    const cookies = step.kind === 'cookies';
+    const cookies = step.kind === 'cookies', again = step.step === last;
+    last = step.step;
     const ask = (f) => {
       const options = (f.options || []).map((o) => (typeof o === 'string' ? [o, o] : [o.value, o.label || o.value]));
       if (f.type === 'select' && options.length) return choose(f.name, options, options.some(([v]) => v === f.default_value) ? f.default_value : options[0][0], () => {});
@@ -174,12 +182,12 @@ function chat(name, title, about) {
     };
     const inputs = cookies ? [] : step.fields.map((f) => [f.id, ask(f)]);
     const paste = cookies && field('What you copied', { rows: 3, autocapitalize: 'off' });
-    panel.replaceChildren(...[step.text && !cookies && el('p', null, ASKS[step.step] || step.text),
-      cookies && el('ol.steps', null, el('li', null, 'In Chrome on a computer, open a new Incognito window and sign in at ', el('b', null, 'facebook.com'), '.'),
+    panel.replaceChildren(...[step.text && !cookies && el('p', null, (!again && ASKS[step.step]) || step.text),
+      cookies && el('ol.steps', null, el('li', null, 'In Chrome on a computer, open a new Incognito window and sign in at ', el('b', null, site), '.'),
         el('li', null, 'Press F12, or Option-Command-I on a Mac. In the panel that opens, choose ', el('b', null, 'Network'), ' at the top.'),
         el('li', null, 'Reload the page, then type ', el('b', null, 'graphql'), ' in the panel’s Filter box.'),
         el('li', null, 'Right-click any row, then choose Copy, then ', el('b', null, 'Copy as cURL'), '.'),
-        el('li', null, 'Paste it below. Then close the window, without signing out of Facebook.')),
+        el('li', null, 'Paste it below. Then close the window, without signing out of ' + owner + '.')),
       cookies && el('p.dim.small', null, 'What you copied works like your password, so only paste it here.'),
       ...(step.pictures || []).map((src) => el('img.captcha', { src, alt: 'The characters to type' })),
       ...inputs.map(([, f]) => f.node), paste && paste.node,
@@ -193,6 +201,7 @@ function chat(name, title, about) {
   const begin = (way) => action(...WAYS[way], async () => {
     if (!agree.checked) throw new Error('Tick the box first.');
     const mine = ++current;
+    last = '';
     show(await call('chat_start', { name, way }), mine);
   }, error);
   const ways = el('div', null, el('p.small', null, RISK[name] + RISK_KEEP), el('label.check', null, agree, ' I understand, and it’s my own account'),
@@ -200,8 +209,8 @@ function chat(name, title, about) {
     ...(name === 'signal' ? [el('.row', null, begin('qr'))]
       : name === 'whatsapp' ? [el('.row', null, begin('qr'), begin('phone'))]
       : name === 'telegram' ? [el('.row', null, begin('qr'), begin('phone')), el('details', null, el('summary.small', null, 'Wrong api_id or api_hash?'), telegramApp(error))]
-      : [el('.row', null, begin('messenger-lite-android')), el('details', null, el('summary.small', null, 'Password not working?'),
-        el('p.small', null, 'Facebook sometimes refuses it. First look for a “Was this you?” message from Facebook, approve it, and try again. If it still won’t, a computer’s browser can do it in about five steps.'), begin('facebook'))]));
+      : [el('.row', null, begin(name === 'instagram' ? 'android' : 'messenger-lite-android')), el('details', null, el('summary.small', null, 'Password not working?'),
+        el('p.small', null, owner + ' sometimes refuses it. First look for a “Was this you?” message from ' + owner + ', approve it, and try again. If it still won’t, a computer’s browser can do it in about five steps.'), begin(name === 'instagram' ? 'instagram' : 'facebook'))]));
   panel.append(ways);
   return card(title, about, accountStatus(a), a.connecting ? el('p', null, 'Connecting. This can take a minute, and this page will update.') : a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null,
     a.on && 'suggest' in a && el('label.check', null, el('input', { type: 'checkbox', checked: a.suggest,
@@ -212,8 +221,9 @@ function chat(name, title, about) {
 // Only the cookies that were asked for leave the browser, from whatever way they were copied.
 function pickCookies(text, fields) {
   const out = {};
-  for (const { id } of fields) {
+  for (const { id, required } of fields) {
     const found = new RegExp('(?:^|[\\s;\'"{,])' + id + '["\']?\\s*[=:]\\s*["\']?([^;\\s\'",}]+)').exec(text);
+    if (!found && required === false) continue;
     if (!found) throw new Error('That doesn’t include ' + id + '. Copy it again once you’re signed in.');
     try { out[id] = decodeURIComponent(found[1]); } catch (e) { out[id] = found[1]; }
   }

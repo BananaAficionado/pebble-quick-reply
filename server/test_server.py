@@ -632,6 +632,15 @@ class ChatRooms(InRooms):
             self.assertEqual(said.getvalue().count("archived chats:"), 1)
             db.close()
 
+    def test_an_instagram_request_waits_until_it_is_accepted(self):
+        self.chats = Chats("instagram", "", "", "", self.matrix, self.bridge)
+        bridge = lambda request: self.state("m.bridge", "x", {
+            "bridgebot": "@instagrambot:quickreply.local", "channel": {"id": "1", "com.beeper.message_request": request}})
+        self.take(self.said("$1", "Buy followers"), state=[bridge(True)])
+        self.assertEqual(self.chats.threads(), [])
+        self.take(state=[bridge(False)])
+        self.assertEqual([t.preview for t in self.chats.threads()], ["Buy followers"])
+
     def test_messages_from_before_linking_are_not_unread(self):
         made = lambda ts: dict(self.state("m.room.create", "", {}), origin_server_ts=1000 * ts)
         self.take(made(1700000100), self.said("$1", "Old news"))
@@ -2310,6 +2319,14 @@ class ManagementPage(unittest.TestCase):
             shown = self.call("chat_start", {"name": "messenger", "way": "messenger-lite-android"})[1]
         self.assertEqual(shown["pictures"], ["data:image/png;base64,iVBORw0="])
         self.assertEqual((shown["fields"][0]["default_value"], shown["fields"][0]["options"][0]["label"]), ("B", "App"))
+
+        # Instagram can do without some cookies, and the page has to know which.
+        asked = {"login_id": "L", "step_id": "S", "txn_id": "T", "type": "cookies", "cookies": {
+            "url": "https://www.instagram.com/accounts/login/", "fields": [{"id": "sessionid", "required": True}, {"id": "rur", "required": False}]}}
+        self.settings.save({"QR_CHATS": "whatsapp,instagram"})
+        with mock.patch("quickreply.admin.Bridge.start", lambda b, way: asked):
+            shown = self.call("chat_start", {"name": "instagram", "way": "instagram"})[1]
+        self.assertEqual([(f["id"], f["required"]) for f in shown["fields"]], [("sessionid", True), ("rur", False)])
 
 
 if __name__ == "__main__":

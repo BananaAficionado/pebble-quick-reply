@@ -54,7 +54,7 @@ jobs:
       - name: Add the others to the same server, keeping what's there
         run: |
           before=$(sha256sum data/chats/matrix/whatsapp.yaml data/chats/matrix/messenger.yaml data/chats/matrix/me.yaml)
-          ./quick-reply chats telegram signal
+          ./quick-reply chats telegram signal instagram
           test "$before" = "$(sha256sum data/chats/matrix/whatsapp.yaml data/chats/matrix/messenger.yaml data/chats/matrix/me.yaml)"
           ask() { curl -fsS -b jar -c jar -H 'X-Quick-Reply: 1' -d "$2" "http://127.0.0.1:8788/api/$1"; }
           timeout 60 sh -c 'until ./quick-reply status; do sleep 2; done'
@@ -62,6 +62,7 @@ jobs:
           sleep 10
           ask chat_ways '{"name": "whatsapp"}' | grep '"qr"'
           ask chat_ways '{"name": "signal"}' | grep '"qr"'
+          ask chat_ways '{"name": "instagram"}' | grep '"android"'
           # Made up, so this can only get as far as Telegram being asked.
           ask telegram_app '{"app": "1234567", "secret": "0123456789abcdef0123456789abcdef"}' > /dev/null
           ask chat_ways '{"name": "telegram"}' | grep '"qr"'
