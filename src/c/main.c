@@ -16,7 +16,7 @@ static AppTimer *s_ready_timer;
 static bool s_open_newest;
 // The list in order, and where each section of it starts. Without groups there is one section.
 static uint8_t s_order[MAX_ROWS], s_start[MAX_ROWS + 1], s_sections;
-static char s_apps[4][12];  // The order somebody chose for the groups, or empty.
+static char s_apps[MAX_FIELDS][12];  // The order somebody chose for the groups, or empty.
 bool g_popup;
 
 static void show_status(const char *text, bool failed) {
@@ -188,7 +188,7 @@ static void on_message(const char *cmd, uint32_t seq, const char *id, const char
     static Table look;
     table_parse(&look, data);
     if (look.count) look_set(look.cell[0][0], look.cell[0][1], look.cell[0][2]);
-    for (unsigned i = 0; i < ARRAY_LENGTH(s_apps); i++) snprintf(s_apps[i], sizeof(s_apps[i]), "%s", look.count ? look.cell[0][3 + i] : "");
+    for (unsigned i = 0; i < ARRAY_LENGTH(s_apps); i++) snprintf(s_apps[i], sizeof(s_apps[i]), "%s", look.cell[1][i]);
     table_free(&look);
     apply_look();
     if (s_menu) list_changed();

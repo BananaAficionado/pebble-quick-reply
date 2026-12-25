@@ -34,8 +34,20 @@ function look() {
 var STYLES = { group: 1, name: 2, icon: 4, colour: 8 };
 function style() { return stored('settings', {}).style || { name: true }; }
 // The order somebody put the apps' groups in, or none for the newest message first.
-var APPS = ['imessage', 'whatsapp', 'messenger', 'gmail'];
+var APPS = ['imessage', 'whatsapp', 'messenger', 'gmail', 'slack', 'telegram', 'signal', 'instagram', 'discord'];
 function order() { return stored('settings', {}).order || []; }
+// The apps there have been chats from, so nobody has to arrange ones they don't use. All of them until there are any.
+function used() {
+  var seen = stored('settings', {}).used || [];
+  return seen.length ? APPS.filter(function (app) { return seen.indexOf(app) >= 0 || order().indexOf(app) >= 0; }) : APPS;
+}
+function noteUsed(threads) {
+  var before = stored('settings', {}).used || [];
+  var now = APPS.filter(function (app) {
+    return before.indexOf(app) >= 0 || threads.some(function (t) { return t.service === app; });
+  });
+  if (now.length > before.length) save({ used: now });
+}
 function styleBits() {
   var bits = 0;
   for (var k in STYLES) if (style()[k]) bits |= STYLES[k];
@@ -66,7 +78,7 @@ function heard(r) {
 }
 
 function sendLook() {
-  send({ CMD: 'look', SEQ: 0, ID: '', DATA: pack([[look().dark ? '1' : '0', String(parseInt(look().accent, 16) || 0), String(styleBits())].concat(order())]) });
+  send({ CMD: 'look', SEQ: 0, ID: '', DATA: pack([[look().dark ? '1' : '0', String(parseInt(look().accent, 16) || 0), String(styleBits())]].concat(order().length ? [order()] : [])) });
 }
 
 // Tells one opening of the app from the next, so a test message goes when the app closes.
@@ -272,6 +284,7 @@ var commands = {
       if (error) return answer('threads', seq, '', error);
       locate(r.locate);
       heard(r);
+      noteUsed(r.threads);
       var rows = r.threads.slice(0, 15).map(function (t) {
         return [t.id, t.service, clean(t.name, 40), clean(t.preview, 60).replace(/\n/g, ' '), ago(t.ts),
                 t.unread ? '1' : '0', t.canReply ? '1' : '0'];
@@ -341,7 +354,7 @@ Pebble.addEventListener('configmessage', function (e) {
   var m = e.data || {};
   var s = settings();
   settingsUntil = Date.now() + 5 * 60000;
-  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look(), style: style(), order: order(), mono: mono(), archived: archived(), photoMode: photoMode(), photos: stored('settings', {}).photos });
+  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look(), style: style(), order: order(), used: used(), mono: mono(), archived: archived(), photoMode: photoMode(), photos: stored('settings', {}).photos });
   if (m.type === 'look') {
     save({ look: { dark: !!m.dark, accent: String(m.accent) } });
     sendLook();

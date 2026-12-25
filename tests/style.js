@@ -20,7 +20,11 @@ function page(data) {
   handlers.configmessage({ data: data, respond: function (r) { answer = r; } });
   return answer;
 }
-function look() { return sent.filter(function (m) { return m.CMD === 'look'; }).pop().DATA.split('\x1f'); }
+function look() { return sent.filter(function (m) { return m.CMD === 'look'; }).pop().DATA.split('\x1e')[0].split('\x1f'); }
+function order() {
+  var row = sent.filter(function (m) { return m.CMD === 'look'; }).pop().DATA.split('\x1e')[1];
+  return row ? row.split('\x1f') : [];
+}
 
 start();
 assert.strictEqual(look()[2], '2', 'should name the app and nothing else at first');
@@ -34,11 +38,20 @@ assert.strictEqual(look()[2], '13', 'should be remembered');
 page({ type: 'style', style: {} });
 assert.strictEqual(look()[2], '0', 'should be able to turn everything off');
 
-assert.strictEqual(look().length, 3, 'should leave the order to the newest message at first');
+assert.deepStrictEqual(order(), [], 'should leave the order to the newest message at first');
 page({ type: 'order', order: ['gmail', 'whatsapp', 'gmail', 'other', 'imessage', 'messenger'] });
-assert.deepStrictEqual(look().slice(3), ['gmail', 'whatsapp', 'imessage', 'messenger'], 'should send each known app once, in order');
+assert.deepStrictEqual(order(), ['gmail', 'whatsapp', 'imessage', 'messenger'], 'should send each known app once, in order');
 start();
 assert.deepStrictEqual(page({ type: 'load' }).order, ['gmail', 'whatsapp', 'imessage', 'messenger'], 'should be remembered');
 page({ type: 'order', order: [] });
-assert.strictEqual(look().length, 3, 'should be able to go back');
+assert.deepStrictEqual(order(), [], 'should be able to go back');
+
+assert.strictEqual(page({ type: 'load' }).used.length, 9, 'should offer every app until there are chats');
+var settings = JSON.parse(store.settings);
+settings.used = ['imessage', 'signal'];
+store.settings = JSON.stringify(settings);
+start();
+assert.deepStrictEqual(page({ type: 'load' }).used, ['imessage', 'signal'], 'should then offer only the ones in use');
+page({ type: 'order', order: ['signal', 'gmail', 'imessage'] });
+assert.deepStrictEqual(page({ type: 'load' }).used, ['imessage', 'gmail', 'signal'], 'should keep an app that was put in order');
 console.log('Chats show their app the way that was chosen.');
