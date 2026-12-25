@@ -48,6 +48,7 @@ Then, for all of them:
 - **Takes dictation**, using the watch's own.
 - **Shows photos** as a small picture, or as a description from an AI model that can look at them. Both are off until you choose one.
   The black and white Pebble 2 Duo has descriptions only. [More](docs/models.md#photos)
+- **Sorts chats your way.** Group them by messaging app, in the order you like, and tell apps apart by name, icon or colour.
 - **Keeps messages private.** Everything between phone and computer is encrypted. Messages aren't stored, except that WhatsApp and
   the other chat services, if you add them, keep the last 7 days. If you choose a cloud model, messages you open are sent to that company, and
   photos only if you turn that on. Slack and Telegram messages are left out until you choose otherwise.
