@@ -113,26 +113,34 @@ const RISK = {
   messenger: 'Meta’s terms don’t allow unofficial apps. It may lock your Facebook account until you confirm it’s you, so turn on two-factor authentication first.',
   telegram: 'Telegram lets other apps sign in, but watches the accounts that use them and can ban one that looks automated. An account you’ve used for a while is safest. Don’t connect a new one. Its terms also limit using messages with AI, so suggested replies are off for Telegram unless you turn them on.',
   instagram: 'Meta’s terms don’t allow unofficial apps. It may lock your Instagram account until you confirm it’s you or change your password, so turn on two-factor authentication first. Don’t connect a new account, or one you can’t afford to lose.',
+  discord: 'Discord forbids connecting an ordinary account to another program, and says it can end the account for it. The people who make this bridge say it shouldn’t look suspicious, but Discord may see it differently. Don’t connect an account you can’t afford to lose.',
   signal: 'Signal has no official way for other apps to connect. Its terms forbid using it in ways it hasn’t authorised, and it may end anyone’s access. The bridge’s guide doesn’t mention bans, but nobody can promise there are none.',
 };
 const RISK_KEEP = ' Quick Reply only sends a reply you pick, in a conversation that already exists.';
 const WAYS = {
   qr: ['Scan a QR code', 'main'], phone: ['Use a phone number', ''],
   'messenger-lite-android': ['Sign in with Facebook', 'main'], facebook: ['Use a computer’s browser', ''],
-  android: ['Sign in with Instagram', 'main'], instagram: ['Use a computer’s browser', ''],
+  android: ['Sign in with Instagram', 'main'], instagram: ['Use a computer’s browser', ''], token: ['Use a computer’s browser', ''],
 };
 const ASKS = {
   'fi.mau.meta.messengerlite.email_password': 'Your usual Facebook sign-in. If you use two-factor authentication, the code comes next. It goes to Facebook through your own server, and your password isn’t kept.',
+  'discord.token': [
+    ['In Chrome on a computer, open a new Incognito window and sign in at ', 'discord.com/login', '.'],
+    ['Press F12, or Option-Command-I on a Mac. In the panel that opens, choose ', 'Network', ' at the top.'],
+    ['Type ', 'library', ' in the panel’s Filter box, then reload the page and click the row that appears.'],
+    ['Under Request Headers, find ', 'authorization', '. Right-click its value and copy it.'],
+    ['Paste it below. Then close the window, without signing out of Discord.']],
   'fi.mau.meta.instagram.credentials': 'Your usual Instagram sign-in. If you use two-factor authentication, the code comes next. It goes to Instagram through your own server, and your password isn’t kept.',
 };
 // Whose app and website a sign-in is for.
 const META = { messenger: ['Facebook', 'facebook.com'], instagram: ['Instagram', 'instagram.com'] };
 const CHATS = [['whatsapp', 'WhatsApp', 'As a linked device, like WhatsApp Web'], ['messenger', 'Messenger', 'As one more place you’re signed in'],
-  ['telegram', 'Telegram', 'As one more device'], ['signal', 'Signal', 'As a linked device, like Signal Desktop'], ['instagram', 'Instagram', 'As one more place you’re signed in']];
+  ['telegram', 'Telegram', 'As one more device'], ['signal', 'Signal', 'As a linked device, like Signal Desktop'], ['instagram', 'Instagram', 'As one more place you’re signed in'],
+  ['discord', 'Discord', 'As one more device']];
 // Where each app has its scanner.
 const SCAN = {
   whatsapp: 'WhatsApp, Settings, Linked Devices, Link a Device', telegram: 'Telegram, Settings, Devices, Link Desktop Device',
-  signal: 'Signal, Settings, Linked devices, Link new device',
+  signal: 'Signal, Settings, Linked devices, Link new device', discord: 'Discord, your picture, Scan QR Code',
 };
 // Those not set up on the server yet, each with the command that adds it.
 function moreChats() {
@@ -182,13 +190,14 @@ function chat(name, title, about) {
     };
     const inputs = cookies ? [] : step.fields.map((f) => [f.id, ask(f)]);
     const paste = cookies && field('What you copied', { rows: 3, autocapitalize: 'off' });
-    panel.replaceChildren(...[step.text && !cookies && el('p', null, (!again && ASKS[step.step]) || step.text),
+    const asks = !again && ASKS[step.step];
+    panel.replaceChildren(...[Array.isArray(asks) ? el('ol.steps', null, asks.map((parts) => el('li', null, parts.map((p, i) => (i % 2 ? el('b', null, p) : p))))) : (asks || step.text) && !cookies && el('p', null, asks || step.text),
       cookies && el('ol.steps', null, el('li', null, 'In Chrome on a computer, open a new Incognito window and sign in at ', el('b', null, site), '.'),
         el('li', null, 'Press F12, or Option-Command-I on a Mac. In the panel that opens, choose ', el('b', null, 'Network'), ' at the top.'),
         el('li', null, 'Reload the page, then type ', el('b', null, 'graphql'), ' in the panel’s Filter box.'),
         el('li', null, 'Right-click any row, then choose Copy, then ', el('b', null, 'Copy as cURL'), '.'),
         el('li', null, 'Paste it below. Then close the window, without signing out of ' + owner + '.')),
-      cookies && el('p.dim.small', null, 'What you copied works like your password, so only paste it here.'),
+      (cookies || Array.isArray(asks)) && el('p.dim.small', null, 'What you copied works like your password, so only paste it here.'),
       ...(step.pictures || []).map((src) => el('img.captcha', { src, alt: 'The characters to type' })),
       ...inputs.map(([, f]) => f.node), paste && paste.node,
       el('.row', null, action('Continue', 'main', async () => {
@@ -207,6 +216,8 @@ function chat(name, title, about) {
   const ways = el('div', null, el('p.small', null, RISK[name] + RISK_KEEP), el('label.check', null, agree, ' I understand, and it’s my own account'),
     name === 'signal' && el('p.small', null, 'Messages that disappear are deleted here when their time is up, counted from when they were sent. If Signal offers to transfer your message history, choose not to.'),
     ...(name === 'signal' ? [el('.row', null, begin('qr'))]
+      : name === 'discord' ? [el('.row', null, begin('qr')), el('details', null, el('summary.small', null, 'QR code not working?'),
+        el('p.small', null, 'Discord sometimes asks for a CAPTCHA, which can’t be shown here. A computer’s browser can do it in five steps.'), begin('token'))]
       : name === 'whatsapp' ? [el('.row', null, begin('qr'), begin('phone'))]
       : name === 'telegram' ? [el('.row', null, begin('qr'), begin('phone')), el('details', null, el('summary.small', null, 'Wrong api_id or api_hash?'), telegramApp(error))]
       : [el('.row', null, begin(name === 'instagram' ? 'android' : 'messenger-lite-android')), el('details', null, el('summary.small', null, 'Password not working?'),
@@ -216,7 +227,17 @@ function chat(name, title, about) {
     a.on && 'suggest' in a && el('label.check', null, el('input', { type: 'checkbox', checked: a.suggest,
       onchange: async (e) => { try { changed(await call('chat_suggestions', { name, on: e.target.checked }), 'Saved.'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message); } } }),
       el('span', null, 'Suggest replies, and describe photos', el('div.dim.small', null, title + '’s terms limit using its messages with AI. Read them before you turn this on.'))),
+    name === 'discord' && a.on && servers(),
     a.waits ? telegramApp(error) : a.on ? el('.row', null, action('Disconnect', 'danger', async () => { if (await sure('Disconnect ' + title + '?', 'Disconnect')) changed(await call('chat_remove', { name }), 'Disconnected.'); }, error)) : panel, error);
+}
+// Direct messages come by themselves. A server's channels only do once it's chosen.
+function servers() {
+  const error = problem(), list = el('.servers');
+  const draw = (all) => list.replaceChildren(...(all.length ? all.map((s) => el('label.check', null, el('input', { type: 'checkbox', checked: s.on,
+    onchange: async (e) => { error.textContent = ''; e.target.disabled = true; try { draw((await call('servers', { server: s.id, on: e.target.checked })).servers); toast('Saved.'); } catch (x) { e.target.checked = s.on; e.target.disabled = false; error.textContent = x.message; } } }), ' ' + s.name))
+    : [el('p.small', null, 'None yet. Discord may still be connecting, so try again in a minute.')]));
+  return [el('p.small', null, 'Direct messages appear by themselves. From a server you choose, you get posts that mention you or answer you, and threads you’re in.'),
+    list, el('.row', null, action('Choose servers', '', async () => draw((await call('servers')).servers), error)), error];
 }
 // Only the cookies that were asked for leave the browser, from whatever way they were copied.
 function pickCookies(text, fields) {

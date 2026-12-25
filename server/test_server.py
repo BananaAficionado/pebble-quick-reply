@@ -35,8 +35,9 @@ from PIL import Image
 
 from quickreply.__main__ import Server, handler, run, begin
 from quickreply.demo import Demo
+from quickreply.discord import Discord, News
 from quickreply import admin, chats, cloud, desktop, fallback, guard, pair, pictures, suggest, thumbs, updates
-from quickreply.matrix import Archive, Bridge, Chats, Matrix, Room, Sizes
+from quickreply.matrix import Archive, Bridge, Chats, Matrix, Refused, Room, Sizes
 from quickreply.fallback import Fallback
 from quickreply.gmail import Gmail, body_text
 from quickreply.host import Host, suggester
@@ -746,6 +747,23 @@ class ChatRooms(InRooms):
             self.assertEqual(made["double_puppet"]["secrets"]["quickreply.local"], "as_token:" + was["QR_MATRIX_TOKEN"])
             self.assertTrue(all(private(p) for p in Path(folder).rglob("*") if p.is_file() and p.suffix != ".db" and p != Path(settings._path)))
 
+    def test_the_older_bridge_gets_its_settings_where_it_looks_for_them(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings, at = Settings(os.path.join(folder, "settings.env")), os.path.join(folder, "chats")
+            chats.set_up(at, settings, ["discord"])
+            made, env = json.loads(Path(at, "discord", "config.yaml").read_text()), settings.all()
+            registered = json.loads(Path(at, "matrix", "discord.yaml").read_text())
+        self.assertEqual(set(made), {"homeserver", "appservice", "bridge", "logging"})
+        self.assertEqual((made["appservice"]["as_token"], made["appservice"]["hs_token"]), (registered["as_token"], registered["hs_token"]))
+        self.assertIn("discord.db", made["appservice"]["database"]["uri"])
+        bridge = made["bridge"]
+        self.assertEqual(bridge["provisioning"], {"shared_secret": env["QR_BRIDGE_SECRET"], "prefix": "/_matrix/provision"})
+        self.assertEqual(bridge["login_shared_secret_map"], {"quickreply.local": "as_token:" + env["QR_MATRIX_TOKEN"]})
+        self.assertEqual((bridge["permissions"], bridge["username_template"]), ({"@me:quickreply.local": "admin"}, "discord_{{.}}"))
+        self.assertTrue(bridge["message_status_events"] and bridge["forbid_dming_strangers"])
+        self.assertFalse(bridge["message_error_notices"] or bridge["federate_rooms"])
+        self.assertEqual(made["logging"]["min_level"], "warn")
+
     def test_a_changed_message_store_is_left_alone(self):
         with tempfile.TemporaryDirectory() as folder:
             settings, at = Settings(os.path.join(folder, "settings.env")), os.path.join(folder, "chats")
@@ -935,6 +953,237 @@ class CrowdedRooms(InRooms):
             self.assertEqual(service.suggestions(thread), ["Yes"] if allowed else [])
             wait(service.look(thread, service.messages(thread)))
             self.assertEqual(bool(asked), allowed)
+
+
+class DiscordRooms(InRooms):
+    """Servers, where each thread is a conversation of its own, and a channel shows only what's meant for me."""
+
+    ASKED, ME = {"m.mentions": {"user_ids": ["@me:quickreply.local"]}}, "@me:quickreply.local"
+    SAM, KIM = "@discord_1:quickreply.local", "@discord_2:quickreply.local"
+
+    def setUp(self):
+        super().setUp()
+        self.news = set()
+        self.chats = Chats("discord", "", "", "", self.matrix, self.bridge, news=mock.MagicMock(
+            __contains__=lambda _, room_id: room_id in self.news))
+        self.place({"network": {"id": "9"}}, "#general")
+        self.take(state=[self.state("m.room.member", who, {"membership": "join", "displayname": name})
+                         for who, name in ((self.SAM, "Sam Lee"), (self.KIM, "Kim Park"))])
+
+    def place(self, more, name):
+        self.take(state=[self.state("m.bridge", "x", dict({"bridgebot": "@discordbot:quickreply.local", "channel": {"id": "7"}}, **more)),
+                         self.state("m.room.name", "", {"name": name})])
+
+    def said(self, event_id, text, who=SAM, root=None, at=0, **more):
+        if root:
+            more["m.relates_to"] = {"rel_type": "m.thread", "event_id": root, "is_falling_back": True, "m.in_reply_to": {"event_id": root}}
+        return dict(super().said(event_id, text, who, **more), origin_server_ts=1000 * (1700000000 + at))
+
+    def listed(self):
+        return [(t.name, t.preview, t.can_reply) for t in self.chats.threads()]
+
+    def test_a_direct_message_is_an_ordinary_chat(self):
+        self.place({}, "Sam Lee")
+        self.take(self.said("$1", "Hi"))
+        self.assertEqual(self.listed(), [("Sam Lee", "Hi", True)])
+        self.chats.send(self.chats.threads()[0], "Hello")
+        self.assertEqual(self.sent[-1], {"msgtype": "m.text", "body": "Hello"})
+
+    def test_a_channel_shows_only_what_is_meant_for_me(self):
+        self.take(self.said("$1", "Nice day"), self.said("$2", "@everyone hello", **{"m.mentions": {"room": True}}))
+        self.assertEqual(self.listed(), [])
+        self.take(self.said("$3", "Coming, @me?", **self.ASKED), self.said("$4", "Chatter", self.KIM))
+        self.assertEqual(self.listed(), [("#general \u00b7 Sam", "Coming, @me?", True)])
+        self.chats.send(self.chats.threads()[0], "Yes")
+        self.assertEqual(self.sent[-1]["m.relates_to"], {"m.in_reply_to": {"event_id": "$3"}})
+
+    def test_a_thread_is_a_conversation_of_its_own(self):
+        self.take(self.said("$1", "Lunch plans"), self.said("$2", "Pizza?", self.KIM, "$1", 1), self.said("$3", "Other talk", at=2))
+        self.assertEqual(self.listed(), [])  # Not one that I'm in.
+        self.take(self.said("$4", "Sure", self.ME, "$1", 3), self.said("$5", "At noon", self.KIM, "$1", 4), self.said("$6", "@me look", at=5, **self.ASKED))
+        self.assertEqual(self.listed(), [("#general \u00b7 Sam", "@me look", True), ("#general \u00b7 Sam", "At noon", True)])
+        asked, thread = self.chats.threads()
+        self.assertNotEqual(asked.id, thread.id)
+        self.assertEqual([(m.who, m.text) for m in self.chats.messages(thread)], [("Sam", "Lunch plans"), ("Kim", "Pizza?"), ("", "Sure"), ("Kim", "At noon")])
+        self.chats.send(thread, "See you")
+        self.assertEqual(self.sent[-1]["m.relates_to"], {
+            "rel_type": "m.thread", "event_id": "$1", "is_falling_back": True, "m.in_reply_to": {"event_id": "$5"}})
+        self.take({"type": "m.room.redaction", "redacts": "$5", "content": {}, "sender": self.KIM, "event_id": "$7"},
+                  self.said("$8", "* Yes", self.ME, **{"m.relates_to": {"rel_type": "m.replace", "event_id": "$4"}, "m.new_content": {"body": "Yes"}}))
+        self.assertEqual([m.text for m in self.chats.messages(thread)], ["Lunch plans", "Pizza?", "Yes"])
+
+    def test_a_mention_in_a_thread_and_one_i_started(self):
+        self.take(self.said("$1", "Lunch plans"), self.said("$2", "@me?", self.KIM, "$1", 1, **self.ASKED))
+        self.take(self.said("$3", "Help, please", self.ME), self.said("$4", "What with?", self.KIM, "$3", 2))
+        self.assertEqual(self.listed(), [("#general \u00b7 Kim", "What with?", True), ("#general \u00b7 Sam", "@me?", True)])
+
+    def test_who_started_a_thread_is_looked_up_once(self):
+        self.take(self.said("$2", "Pizza?", self.KIM, "$1"), self.said("$9", "Hm", self.KIM, "$8"))  # In the same second.
+        asked = []
+
+        def call(method, path, **query):
+            asked.append(path)
+            if path.endswith("%248"):
+                raise Refused(404, "Not found")
+            return dict(self.said("$1", "Lunch plans"), unsigned={"m.relations": {"m.thread": {"current_user_participated": True}}})
+        self.matrix._call = call
+        self.matrix._find_starts()
+        self.matrix._find_starts()
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(self.listed(), [("#general \u00b7 Sam", "Pizza?", True)])
+        self.assertEqual([m.text for m in self.chats.messages(self.chats.threads()[0])], ["Lunch plans", "Pizza?"])
+
+    def test_a_mention_in_a_thread_from_before_it_started(self):
+        self.take(self.said("$9", "Chatter"))
+        self.matrix._call = lambda *a, **query: {"notifications": [
+            {"room_id": self.ROOM, "event": self.said("$2", "@me?", self.KIM, "$1", **self.ASKED)},
+            {"room_id": self.ROOM, "event": self.said("$3", "@everyone", self.KIM, **{"m.mentions": {"room": True}})}]}
+        self.matrix._look_back()
+        self.assertEqual(self.listed(), [("#general \u00b7 Kim", "@me?", True)])
+
+    def test_nothing_is_sent_to_a_thread_that_is_gone(self):
+        self.take(self.said("$1", "Help", self.ME), self.said("$2", "What with?", self.KIM, "$1", 1))
+        thread, = self.chats.threads()
+        self.matrix._rooms[self.ROOM].talks.clear()
+        with self.assertRaises(Offline):
+            self.chats.send(thread, "This")
+        self.assertEqual(self.sent, [])
+
+    def test_read_only_channels_offer_no_reply(self):
+        self.take(self.said("$1", "@me won", **self.ASKED), self.said("$2", "Congrats @me", self.KIM, "$1", 1, **self.ASKED))
+        self.news.add(self.ROOM)
+        self.assertEqual([(t.preview, t.can_reply) for t in self.chats.threads()], [("Congrats @me", True), ("@me won", False)])
+
+    def test_a_channel_that_refused_offers_no_reply_again(self):
+        self.take(self.said("$1", "@me?", **self.ASKED))
+        call = self.matrix._call
+
+        def refuse(*a, **k):
+            status = {"m.relates_to": {"event_id": "$mine"}, "status": "FAIL_PERMANENT", "message": "You don't have the permissions to do that"}
+            threading.Timer(0.05, lambda: self.take({"type": "com.beeper.message_send_status", "content": status, "sender": "b"})).start()
+            return {"event_id": "$mine"}
+        self.matrix._call = refuse
+        with self.assertRaisesRegex(Offline, "permissions"):
+            self.chats.send(self.chats.threads()[0], "Yes")
+        self.assertEqual(self.listed(), [("#general \u00b7 Sam", "@me?", False)])
+
+
+class DiscordBridge(unittest.TestCase):
+    """The older bridge's own way of signing in, against a stand-in for it."""
+
+    def setUp(self):
+        self.seen, self.now, self.script = [], {"logged_in": False, "connected": False}, []
+        case = self
+
+        class Fake(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def _frame(self, body):
+                data = json.dumps(body).encode()
+                self.wfile.write(bytes([0x81]) + (bytes([len(data)]) if len(data) < 126 else b"\x7e" + len(data).to_bytes(2, "big")) + data)
+
+            def _do(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                path = self.path.partition("?")[0].removeprefix("/_matrix/provision/")
+                case.seen.append((self.command, path, json.loads(body) if body else None))
+                if self.headers["Authorization"] != "Bearer s" or "user_id=%40me%3Aquickreply.local" not in self.path:
+                    return self.send_error(401)
+                if path == "v1/login/qr":
+                    self.send_response(101)
+                    key = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+                    for k, v in (("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(key.encode()).digest()).decode())):
+                        self.send_header(k, v)
+                    self.end_headers()
+                    for one in case.script:
+                        self._frame(one)
+                    self.close_connection = True
+                    return
+                status, out = 200, {"success": True}
+                if path == "v1/ping":
+                    out = {"Discord": case.now, "mxid": "@me:quickreply.local"}
+                elif path == "v1/guilds":
+                    out = {"guilds": [{"id": "2", "name": "chess", "bridging_mode": "nothing"}, {"id": "1", "name": "Book club", "bridging_mode": "create-on-message"}]}
+                elif path == "v1/login/token" and "bad" in str(body):
+                    status, out = 401, {"error": "Failed to connect to Discord"}
+                elif self.command == "DELETE":
+                    status, out = 204, None
+                data = b"" if out is None else json.dumps(out).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            do_GET = do_POST = do_DELETE = _do
+
+        server, url = serve(Fake)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.discord = Discord("discord", "s", url)
+        self.addCleanup(self.discord.cancel)
+        Discord._woken = 0
+
+    def test_scanning_a_code(self):
+        self.script = [{"code": "https://discordapp.com/ra/abc", "timeout": 120}, {"success": True, "id": "5"}]
+        shown = self.discord.start("qr")
+        self.assertEqual((shown["type"], shown["display_and_wait"]), ("display_and_wait", {"type": "qr", "data": "https://discordapp.com/ra/abc"}))
+        self.assertEqual(self.discord.step(shown["login_id"], shown["step_id"], "", shown["type"]), {"type": "complete"})
+        with self.assertRaisesRegex(Refused, "over"):
+            self.discord.step(shown["login_id"], shown["step_id"], "", shown["type"])
+
+    def test_a_code_that_does_not_work(self):
+        for script, says in (([{"code": "x"}, {"success": False, "error": "Failed to log in"}], "CAPTCHA"), ([{"code": "x"}], "CAPTCHA")):
+            self.script = script
+            shown = self.discord.start("qr")
+            with self.assertRaisesRegex(Refused, says):
+                self.discord.step(shown["login_id"], shown["step_id"], "", shown["type"])
+        self.script = [{"success": False, "error": "You're already logged into Discord"}]
+        with self.assertRaisesRegex(Refused, "already"):
+            self.discord.start("qr")
+        with self.assertRaises(Offline):
+            Discord("discord", "s", "http://127.0.0.1:9").start("qr")
+
+    def test_signing_in_with_a_browser(self):
+        shown = self.discord.start("token")
+        give = lambda token: self.discord.step(shown["login_id"], shown["step_id"], "", shown["type"], {"token": token})
+        self.assertEqual(give(' "%s" ' % ("a" * 60)), {"type": "complete"})
+        self.assertEqual(self.seen[-1], ("POST", "v1/login/token", {"token": "a" * 60}))
+        for wrong in ("", "short", "Bot " + "a" * 60, "bad" + "a" * 60):
+            with self.assertRaises(Refused):
+                give(wrong)
+
+    def test_what_is_wrong(self):
+        self.assertIn("signed in", self.discord.problem())
+        self.now = {"logged_in": True, "connected": True}
+        self.assertIsNone(self.discord.problem())
+        self.now = {"logged_in": True, "connected": False}
+        self.assertIn("connecting", self.discord.problem())
+        self.assertNotIn("v1/reconnect", [path for _, path, _ in self.seen])
+        Discord._woken -= 301
+        self.discord.problem()
+        self.discord.problem()
+        self.assertEqual([path for _, path, _ in self.seen].count("v1/reconnect"), 1)
+        self.assertIn("isn't running", Discord("discord", "s", "http://127.0.0.1:9").problem())
+
+    def test_choosing_servers(self):
+        self.assertEqual([(s["name"], s["on"]) for s in self.discord.servers()], [("Book club", True), ("chess", False)])
+        self.discord.use("2", True)
+        self.discord.use("1", False)
+        self.assertEqual(self.seen[-2:], [("POST", "v1/guilds/2", {"auto_create_channels": False}), ("DELETE", "v1/guilds/1", None)])
+
+    def test_which_channels_are_read_only(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            path = os.path.join(folder, "discord.db")
+            db = sqlite3.connect(path)
+            self.addCleanup(db.close)
+            db.execute("CREATE TABLE portal (dcid TEXT, type INTEGER NOT NULL, mxid TEXT)")
+            db.executemany("INSERT INTO portal VALUES (?, ?, ?)", [("1", 5, "!news"), ("2", 0, "!general"), ("3", 5, None)])
+            db.commit()
+            news = News(path)
+            news.refresh()
+            self.assertEqual(("!news" in news, "!general" in news, None in news), (True, False, False))
+            db.close()
 
 
 def provider(answers, seen, headers=()):

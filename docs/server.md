@@ -144,6 +144,7 @@ Each is optional. Add the ones you want by name, then connect them under **Accou
 | Telegram | `telegram` | As one more device, with a QR code, and [an ID you make](#telegram) | Allowed, but accounts that use other apps are watched. New ones are the most at risk |
 | Signal | `signal` | As a linked device, with a QR code | Its terms forbid use it hasn't authorised, and it may end anyone's access. The bridge's guide doesn't mention bans |
 | Instagram | `instagram` | With your Instagram sign-in | Meta's terms don't allow unofficial apps. It may lock the account until you confirm it's you or change your password |
+| Discord | `discord` | As one more device, with a QR code | The clearest ban of them all: connecting an ordinary account to a program is forbidden, and can end it |
 
 `./quick-reply chats` without a name adds WhatsApp and Messenger.
 
@@ -182,6 +183,8 @@ you see only what's meant for you:
 |---|---|
 | Telegram groups of more than 20 people, and topics | Messages that mention you or answer you, as `Hiking · Sam`. Your reply answers that message, in the group |
 | Telegram channels, and groups you can't write in | The same, without a way to reply |
+| Discord servers you choose | Posts that mention you or answer you, as `#general · Sam`. Threads you're in, each as its own conversation |
+| Requests from strangers, and people you've blocked | Nothing, where the service tells them apart. Discord doesn't |
 
 ### WhatsApp
 
@@ -229,6 +232,29 @@ authors [say more about this](https://docs.mau.fi/bridges/go/meta/authentication
 - Creators' broadcast channels may be listed like any other conversation, as the bridge doesn't say which they are. If Instagram refuses a
   reply there, the watch says so.
 - A photo or video that can be seen once is only named.
+
+### Discord
+
+Discord [forbids](https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots) running an ordinary account
+from a program, and says it can end the account if it finds one. The bridge's authors
+[say](https://docs.mau.fi/bridges/go/discord/authentication.html) it shouldn't look too suspicious by default. Quick Reply only sends what
+you pick, and asks Discord for as little as it can. It's still your account at stake, so don't connect one you can't afford to lose.
+
+**Direct messages** appear by themselves. The bridge refuses to write to people who aren't on your friends list, as Discord watches for that.
+The watch then says it wasn't sent.
+
+**Servers** are off until you choose them, under **Accounts**, **Discord**, **Choose servers**. A channel then counts from its next message.
+
+- A post that mentions you or answers you is shown as `#general · Sam`. Your reply answers that post, in the channel. `@everyone` and roles
+  don't count.
+- A thread you started, wrote in or were mentioned in is a conversation of its own. Your reply goes to the thread.
+- A thread isn't shown if it hangs from a post older than the bridge knows, if you only joined it without writing, or if it's in a forum.
+- Announcement channels have no way to reply. Discord doesn't tell the bridge where else you can't write. If it refuses a reply, the watch
+  says so and stops offering one there.
+
+If the QR code doesn't work, Discord may have asked for a CAPTCHA. The page has another way, with a computer's browser.
+
+After you disconnect, also remove it in Discord under **Settings**, **Devices**.
 
 ## Look after it
 

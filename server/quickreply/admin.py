@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 from . import cloud, context
 from .chats import BRIDGES, added, finish, waiting
 from .host import DEFAULT_CANNED, addresses, connectors, fallback, listed, suggester
+from .discord import Discord
 from .fallback import PATIENCE
 from .matrix import CONNECTING, MISSING, Bridge, Refused
 from .model import Message, Offline, Uncertain
@@ -307,6 +308,13 @@ class Page:
             raise Wrong("There's no such choice.")
         return self._apply({"QR_TELEGRAM_AI": "1" if on else "0"}, "Turned suggestions for Telegram %s" % ("on" if on else "off"))
 
+    def servers(self, server="", on=False, **_):
+        """Discord's servers. `server` turns one on or off."""
+        if server:
+            self._bridge("discord", lambda b: b.use(str(server), bool(on)))
+            self._host.note("%s a Discord server" % ("Added" if on else "Removed"))
+        return {"servers": self._bridge("discord", lambda b: b.servers())}
+
     def _bridge(self, name, run):
         """Has a bridge do something, putting what goes wrong in words."""
         env = self._env()
@@ -315,7 +323,7 @@ class Page:
         if name not in added(env):
             raise Wrong("On the server, run ./quick-reply chats %s first." % name)
         try:
-            return run(Bridge(name, env["QR_BRIDGE_SECRET"]))
+            return run((Discord if name == "discord" else Bridge)(name, env["QR_BRIDGE_SECRET"]))
         except Refused as e:
             raise Wrong(str(e) or "%s refused (%d)." % (CHATS[name], e.status)) from None
         except Offline:

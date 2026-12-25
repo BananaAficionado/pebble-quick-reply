@@ -48,6 +48,9 @@ def connectors(env, folder=None):
                 more["archive"] = Archive(kept)
             elif name == "telegram":
                 more.update(sizes=Sizes(kept) if kept else None, suggest=env.get("QR_TELEGRAM_AI") == "1")
+            elif name == "discord":
+                from .discord import Discord, News
+                more.update(bridge=Discord(name, env["QR_BRIDGE_SECRET"]), news=News(kept) if kept else None)
             out.append(Chats(name, env["QR_MATRIX_URL"], env["QR_MATRIX_TOKEN"], env["QR_BRIDGE_SECRET"], **more))
     return out
 

@@ -40,6 +40,12 @@ BRIDGES = {
     "instagram": {"title": "Instagram", "port": 29330, "network": {
         "displayname_template": '{{or .DisplayName .Username "Unknown"}}',
         "disable_view_once": True, "thread_backfill": {"batch_count": 0}}},
+    # An older kind of bridge, whose settings go elsewhere: see older().
+    "discord": {"title": "Discord", "port": 29334, "older": True, "network": {
+        "channel_name_template": "{{if or (eq .Type 3) (eq .Type 4)}}{{.Name}}{{else}}#{{.Name}}{{end}}",
+        "startup_private_channel_create_limit": 10, "animated_sticker": {"target": "disable"},
+        "autojoin_thread_on_open": False, "forbid_dming_strangers": True,  # What people do by hand, and programs get noticed for.
+        "backfill": {"forward_limits": {"initial": {"dm": 10, "channel": 0, "thread": 0}, "missed": {"dm": 20, "channel": 20, "thread": 20}}}}},
 }
 # A deleted or disappearing message goes from the disk too, within minutes, and isn't copied to an index for searching.
 FORGETTING = {"redaction_retention_period": "1m", "enable_search": False}
@@ -105,7 +111,7 @@ def set_up(folder, settings, names=FIRST):
         config(os.path.join(regs, name + ".yaml"), registration(
             name, token, hs_token, "http://%s:%d" % (name, b["port"]), new()[:20],
             ["^@%sbot%s$" % (name, server), "^@%s_.*%s$" % (name, server)], True))
-        config(os.path.join(folder, name, "waiting.json" if b.get("waits") else "config.yaml"), {
+        made = {
             "network": b["network"],
             "bridge": dict({"personal_filtering_spaces": False, "private_chat_portal_meta": True, "bridge_matrix_leave": False,
                             "permissions": {ME: "admin"}}, **b.get("bridge", {})),
@@ -120,7 +126,8 @@ def set_up(folder, settings, names=FIRST):
             "backfill": {"enabled": True, "max_initial_messages": 10, "max_catchup_messages": 20},
             "double_puppet": {"secrets": {DOMAIN: "as_token:" + me_token}},
             "logging": {"min_level": "warn", "writers": [{"type": "stdout", "format": "pretty"}]},
-        })
+        }
+        config(os.path.join(folder, name, "waiting.json" if b.get("waits") else "config.yaml"), older(made) if b.get("older") else made)
     known = matrix["app_service_config_files"]
     known += [f for f in ("/data/%s.yaml" % name for name in names) if f not in known]
     matrix.update(FORGETTING)
@@ -128,6 +135,17 @@ def set_up(folder, settings, names=FIRST):
     settings.save({"QR_MATRIX_URL": env.get("QR_MATRIX_URL") or MATRIX, "QR_MATRIX_TOKEN": me_token, "QR_BRIDGE_SECRET": manage,
                    "QR_CHATS": ",".join(before + names)})
     return names
+
+
+def older(made):
+    """The same settings, laid out for a bridge from before they were put in order."""
+    return {
+        "homeserver": made["homeserver"], "logging": made["logging"],
+        "appservice": dict({k: v for k, v in made["appservice"].items() if k != "username_template"}, database=made["database"]),
+        "bridge": dict(made["network"], username_template=made["appservice"]["username_template"], private_chat_portal_meta="always",
+                       permissions=made["bridge"]["permissions"], login_shared_secret_map=made["double_puppet"]["secrets"],
+                       provisioning=dict(made["provisioning"], prefix="/_matrix/provision"), **made["matrix"]),
+    }
 
 
 def first(regs, me_token, server):
