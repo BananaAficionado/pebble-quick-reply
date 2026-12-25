@@ -107,29 +107,68 @@ function whereabouts() {
   if (state.place_refused) return 'Your phone didn’t share its location. Open the Pebble app, then Quick Reply on your watch. If that doesn’t help, allow location for both Pebble in iPhone Settings and Quick Reply in the Pebble app.';
   return 'Waiting for your phone. Open the Pebble app, then Quick Reply on your watch.';
 }
-// WhatsApp and Messenger: the bridge decides each step of signing in, and this shows whatever it asks for.
+// WhatsApp, Messenger and the like: the bridge decides each step of signing in, and this shows whatever it asks for.
 const RISK = {
   whatsapp: 'WhatsApp’s terms don’t allow unofficial apps. The people who make this bridge say using it shouldn’t get you banned by itself, but nobody can promise that. New accounts and internet phone numbers are the most at risk.',
   messenger: 'Meta’s terms don’t allow unofficial apps. It may lock your Facebook account until you confirm it’s you, so turn on two-factor authentication first.',
+  telegram: 'Telegram lets other apps sign in, but watches the accounts that use them and can ban one that looks automated. An account you’ve used for a while is safest. Don’t connect a new one. Its terms also limit using messages with AI, so suggested replies are off for Telegram unless you turn them on.',
+  instagram: 'Meta’s terms don’t allow unofficial apps. It may lock your Instagram account until you confirm it’s you or change your password, so turn on two-factor authentication first. Don’t connect a new account, or one you can’t afford to lose.',
+  discord: 'Discord forbids connecting an ordinary account to another program, and says it can end the account for it. The people who make this bridge say it shouldn’t look suspicious, but Discord may see it differently. Don’t connect an account you can’t afford to lose.',
+  signal: 'Signal has no official way for other apps to connect. Its terms forbid using it in ways it hasn’t authorised, and it may end anyone’s access. The bridge’s guide doesn’t mention bans, but nobody can promise there are none.',
 };
 const RISK_KEEP = ' Quick Reply only sends a reply you pick, in a conversation that already exists.';
 const WAYS = {
   qr: ['Scan a QR code', 'main'], phone: ['Use a phone number', ''],
   'messenger-lite-android': ['Sign in with Facebook', 'main'], facebook: ['Use a computer’s browser', ''],
+  android: ['Sign in with Instagram', 'main'], instagram: ['Use a computer’s browser', ''], token: ['Use a computer’s browser', ''],
 };
 const ASKS = {
   'fi.mau.meta.messengerlite.email_password': 'Your usual Facebook sign-in. If you use two-factor authentication, the code comes next. It goes to Facebook through your own server, and your password isn’t kept.',
+  'discord.token': [
+    ['In Chrome on a computer, open a new Incognito window and sign in at ', 'discord.com/login', '.'],
+    ['Press F12, or Option-Command-I on a Mac. In the panel that opens, choose ', 'Network', ' at the top.'],
+    ['Type ', 'library', ' in the panel’s Filter box, then reload the page and click the row that appears.'],
+    ['Under Request Headers, find ', 'authorization', '. Right-click its value and copy it.'],
+    ['Paste it below. Then close the window, without signing out of Discord.']],
+  'fi.mau.meta.instagram.credentials': 'Your usual Instagram sign-in. If you use two-factor authentication, the code comes next. It goes to Instagram through your own server, and your password isn’t kept.',
 };
+// Whose app and website a sign-in is for.
+const META = { messenger: ['Facebook', 'facebook.com'], instagram: ['Instagram', 'instagram.com'] };
+const CHATS = [['whatsapp', 'WhatsApp', 'As a linked device, like WhatsApp Web'], ['messenger', 'Messenger', 'As one more place you’re signed in'],
+  ['telegram', 'Telegram', 'As one more device'], ['signal', 'Signal', 'As a linked device, like Signal Desktop'], ['instagram', 'Instagram', 'As one more place you’re signed in'],
+  ['discord', 'Discord', 'As one more device']];
+// Where each app has its scanner.
+const SCAN = {
+  whatsapp: 'WhatsApp, Settings, Linked Devices, Link a Device', telegram: 'Telegram, Settings, Devices, Link Desktop Device',
+  signal: 'Signal, Settings, Linked devices, Link new device', discord: 'Discord, your picture, Scan QR Code',
+};
+// Those not set up on the server yet, each with the command that adds it.
+function moreChats() {
+  const rest = CHATS.filter(([name]) => !state.accounts[name].ready);
+  return rest.length ? [card('More chat services', 'Each is optional', null, state.desktop
+    ? el('p', null, rest.map(([, title]) => title).join(', ') + ': these need the server version, which runs in Docker. ', out(GUIDE + 'server.md', 'See how'), '. This computer can be the server.')
+    : [el('p', null, 'Read ', out(GUIDE + 'server.md#chat-services', 'the risks'), ' first. To add one, run its command on the server:'), ...rest.map(([name, title]) => el('p', null, title, ': ', el('code', null, './quick-reply chats ' + name)))])] : [];
+}
+// Telegram gives each person who asks their own ID for an app, and the bridge can't start without one.
+function telegramApp(error) {
+  const id = field('api_id', { inputMode: 'numeric', placeholder: '12345678' }), hash = field('api_hash', { type: 'password', autocomplete: 'off', autocapitalize: 'off' });
+  return [el('ol.steps', null, el('li', null, 'Open ', out('https://my.telegram.org/apps', 'my.telegram.org/apps'), ' and sign in with your phone number.'),
+    el('li', null, 'Fill in the form. Any title and short name will do, such as Quick Reply and quickreply. Choose Desktop.'),
+    el('li', null, 'Copy the two values below. They stay on your server.')), id.node, hash.node,
+  el('.row', null, action('Save', 'main', async () => changed(await call('telegram_app', { app: id.input.value, secret: hash.input.value }), 'Saved.'), error))];
+}
 function chat(name, title, about) {
   const a = state.accounts[name], error = problem(), panel = el('.signin'), agree = el('input', { type: 'checkbox' });
+  const [owner, site] = META[name] || [];
+  let last = '';  // The step before, which is asked again when something was wrong with it.
   let current = 0;  // Goes up when something else is started, so an old wait can't draw over it.
   const send = (step, fields) => call('chat_next', { name, login: step.login, step: step.step, txn: step.txn, kind: step.kind, fields });
   const stop = (step) => action('Cancel', '', async () => { current++; panel.replaceChildren(ways); await call('chat_cancel', { name, login: step.login }).catch(() => {}); }, error);
   const fail = (e) => {
     panel.replaceChildren(ways);
     // The bridge's own words for this don't say what to do next.
-    const stuck = /this bridge doesn.t support yet/.test(e.message), other = ways.querySelector('details');
-    error.textContent = stuck ? 'Facebook asked for a security check that can’t be done here. Open the Facebook app, approve anything it asks, then try once more. If it still refuses, use a computer’s browser instead.' : e.message;
+    const stuck = owner && /this bridge doesn.t support yet|this bridge cannot safely complete|cannot display that check yet/.test(e.message), other = ways.querySelector('details');
+    error.textContent = stuck ? owner + ' asked for a security check that can’t be done here. Open the ' + owner + ' app, approve anything it asks, then try once more. If it still refuses, use a computer’s browser instead.' : e.message;
     if (stuck && other) other.open = true;
   };
   const show = async (step, mine) => {
@@ -137,11 +176,12 @@ function chat(name, title, about) {
     if (step.done) return changed(step.state, 'Connected.');
     if (step.kind === 'display_and_wait') {
       panel.replaceChildren(el('p', null, step.text || 'Waiting…'), step.qr ? qr(step.qr) : step.code ? el('code.code.big', null, step.code) : '', el('.row', null, stop(step)));
-      if (step.qr || step.code) panel.firstChild.after(el('p.dim.small', null, 'On your phone: WhatsApp, Settings, Linked Devices, Link a Device' + (step.code ? ', Link with phone number instead.' : '.')));
+      if (step.qr || step.code) panel.firstChild.after(el('p.dim.small', null, 'On your phone: ' + SCAN[name] + (step.code ? ', Link with phone number instead.' : '.')));
       try { await show(await send(step), mine); } catch (e) { if (mine === current) fail(e); }
       return;
     }
-    const cookies = step.kind === 'cookies';
+    const cookies = step.kind === 'cookies', again = step.step === last;
+    last = step.step;
     const ask = (f) => {
       const options = (f.options || []).map((o) => (typeof o === 'string' ? [o, o] : [o.value, o.label || o.value]));
       if (f.type === 'select' && options.length) return choose(f.name, options, options.some(([v]) => v === f.default_value) ? f.default_value : options[0][0], () => {});
@@ -150,13 +190,14 @@ function chat(name, title, about) {
     };
     const inputs = cookies ? [] : step.fields.map((f) => [f.id, ask(f)]);
     const paste = cookies && field('What you copied', { rows: 3, autocapitalize: 'off' });
-    panel.replaceChildren(...[step.text && !cookies && el('p', null, ASKS[step.step] || step.text),
-      cookies && el('ol.steps', null, el('li', null, 'In Chrome on a computer, open a new Incognito window and sign in at ', el('b', null, 'facebook.com'), '.'),
+    const asks = !again && ASKS[step.step];
+    panel.replaceChildren(...[Array.isArray(asks) ? el('ol.steps', null, asks.map((parts) => el('li', null, parts.map((p, i) => (i % 2 ? el('b', null, p) : p))))) : (asks || step.text) && !cookies && el('p', null, asks || step.text),
+      cookies && el('ol.steps', null, el('li', null, 'In Chrome on a computer, open a new Incognito window and sign in at ', el('b', null, site), '.'),
         el('li', null, 'Press F12, or Option-Command-I on a Mac. In the panel that opens, choose ', el('b', null, 'Network'), ' at the top.'),
         el('li', null, 'Reload the page, then type ', el('b', null, 'graphql'), ' in the panel’s Filter box.'),
         el('li', null, 'Right-click any row, then choose Copy, then ', el('b', null, 'Copy as cURL'), '.'),
-        el('li', null, 'Paste it below. Then close the window, without signing out of Facebook.')),
-      cookies && el('p.dim.small', null, 'What you copied works like your password, so only paste it here.'),
+        el('li', null, 'Paste it below. Then close the window, without signing out of ' + owner + '.')),
+      (cookies || Array.isArray(asks)) && el('p.dim.small', null, 'What you copied works like your password, so only paste it here.'),
       ...(step.pictures || []).map((src) => el('img.captcha', { src, alt: 'The characters to type' })),
       ...inputs.map(([, f]) => f.node), paste && paste.node,
       el('.row', null, action('Continue', 'main', async () => {
@@ -169,22 +210,69 @@ function chat(name, title, about) {
   const begin = (way) => action(...WAYS[way], async () => {
     if (!agree.checked) throw new Error('Tick the box first.');
     const mine = ++current;
+    last = '';
     show(await call('chat_start', { name, way }), mine);
   }, error);
-  const ways = el('div', null, el('p.small', null, RISK[name] + RISK_KEEP), el('label.check', null, agree, ' I understand, and it’s my own account'),
-    ...(name === 'whatsapp' ? [el('.row', null, begin('qr'), begin('phone'))]
-      : [el('.row', null, begin('messenger-lite-android')), el('details', null, el('summary.small', null, 'Password not working?'),
-        el('p.small', null, 'Facebook sometimes refuses it. First look for a “Was this you?” message from Facebook, approve it, and try again. If it still won’t, a computer’s browser can do it in about five steps.'), begin('facebook'))]));
+  const ways = el('div', null, el('p.small', null, RISK[name] + RISK_KEEP),
+    name === 'signal' && el('p.small', null, 'Messages that disappear are deleted here when their time is up, counted from when they were sent. If Signal offers to transfer your message history, choose not to.'),
+    el('label.check', null, agree, ' I understand, and it’s my own account'),
+    ...(name === 'signal' ? [el('.row', null, begin('qr'))]
+      : name === 'discord' ? [el('.row', null, begin('qr')), el('details', null, el('summary.small', null, 'QR code not working?'),
+        el('p.small', null, 'Discord sometimes asks for a CAPTCHA, which can’t be shown here. A computer’s browser can do it in five steps.'), begin('token'))]
+      : name === 'whatsapp' ? [el('.row', null, begin('qr'), begin('phone'))]
+      : name === 'telegram' ? [el('.row', null, begin('qr'), begin('phone')), el('details', null, el('summary.small', null, 'Wrong api_id or api_hash?'), telegramApp(error))]
+      : [el('.row', null, begin(name === 'instagram' ? 'android' : 'messenger-lite-android')), el('details', null, el('summary.small', null, 'Password not working?'),
+        el('p.small', null, owner + ' sometimes refuses it. First look for a “Was this you?” message from ' + owner + ', approve it, and try again. If it still won’t, a computer’s browser can do it in about five steps.'), begin(name === 'instagram' ? 'instagram' : 'facebook'))]));
   panel.append(ways);
   return card(title, about, accountStatus(a), a.connecting ? el('p', null, 'Connecting. This can take a minute, and this page will update.') : a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null,
-    !a.ready ? (state.desktop ? el('p', null, 'This needs the server version, which runs in Docker. ', out(GUIDE + 'server.md', 'See how'), '. This computer can be the server.')
-      : el('p', null, 'On the server, run ', el('code', null, './quick-reply chats'), ' to add this.')) : a.on ? el('.row', null, action('Disconnect', 'danger', async () => { if (await sure('Disconnect ' + title + '?', 'Disconnect')) changed(await call('chat_remove', { name }), 'Disconnected.'); }, error)) : panel, error);
+    a.on && 'suggest' in a && maySuggest(name, title, title + '’s terms limit using its messages with AI, so read them first.'),
+    name === 'discord' && a.on && servers(),
+    a.waits ? el('div', null, el('p.small', null, RISK[name] + RISK_KEEP), telegramApp(error)) : a.on ? el('.row', null, action('Disconnect', 'danger', async () => { if (await sure('Disconnect ' + title + '?', 'Disconnect')) changed(await call('chat_remove', { name }), 'Disconnected.'); }, error)) : panel, error);
+}
+// For a service that no model sees until this is ticked.
+function maySuggest(name, title, note) {
+  const companies = [...new Set([state.ai.kind, state.ai.fallback.kind].map((k) => (state.ai.providers[k] || {}).company).filter(Boolean))].join(' and ');
+  const box = el('input', { type: 'checkbox', checked: state.accounts[name].suggest, onchange: async (e) => {
+    try { changed(await call('chat_suggestions', { name, on: e.target.checked }), 'Saved.'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message); }
+  } });
+  return el('label.check', null, box, el('span', null, 'Suggest replies to ' + title + ' messages', el('div.dim.small', null, 'Until you turn this on, no AI model sees anything from ' + title + '. '
+    + (companies ? 'Once it’s on, the ' + title + ' messages you open go to ' + companies + ', and photos too if you’ve allowed those. ' : 'With a model on your own computer, they stay there. With a company’s model, they go to that company. ') + note)));
+}
+// Direct messages come by themselves. A server's channels only do once it's chosen.
+function servers() {
+  const error = problem(), list = el('.servers');
+  const draw = (all) => list.replaceChildren(...(all.length ? all.map((s) => el('label.check', null, el('input', { type: 'checkbox', checked: s.on,
+    onchange: async (e) => { error.textContent = ''; e.target.disabled = true; try { draw((await call('servers', { server: s.id, on: e.target.checked })).servers); toast('Saved.'); } catch (x) { e.target.checked = s.on; e.target.disabled = false; error.textContent = x.message; } } }), ' ' + s.name))
+    : [el('p.small', null, 'None yet. Discord may still be connecting, so try again in a minute.')]));
+  return [el('p.small', null, 'Direct messages appear by themselves. From a server you choose, you get posts that mention you or answer you, and threads you’re in.'),
+    list, el('.row', null, action('Choose servers', '', async () => draw((await call('servers')).servers), error)), error];
+}
+// Slack: an app of your own, made from a manifest that says what it may do, and the two tokens it gives you.
+function slack() {
+  const a = state.accounts.slack, error = problem(), kept = a.saved && 'Saved. Leave empty to keep it';
+  const user = field('User OAuth Token', { type: 'password', autocomplete: 'new-password', placeholder: kept || 'xoxp-…' });
+  const listen = field('App-Level Token', { type: 'password', autocomplete: 'new-password', placeholder: kept || 'xapp-…' });
+  const make = out('https://api.slack.com/apps?new_app=1', 'Make the Slack app'), b = (text) => el('b', null, text);
+  // Slack fills the app in from its own address, which holds the whole manifest.
+  fetch('/slack-manifest.json').then((r) => r.json()).then((m) => { make.href += '&manifest_json=' + encodeURIComponent(JSON.stringify(m)); }).catch(() => {});
+  const steps = el('ol.steps', null,
+    el('li', null, make, '. Sign in if it asks, choose your workspace, then press ', b('Next'), ' and ', b('Create'), '.'),
+    el('li', null, 'Open ', b('Install App'), ', press ', b('Install to Workspace'), ', then ', b('Allow'), '. Copy the ', b('User OAuth Token'), '.'),
+    el('li', null, 'Open ', b('Basic Information'), '. Under ', b('App-Level Tokens'), ', press ', b('Generate Token and Scopes'), ', name it anything, add ', b('connections:write'), ' and press ', b('Generate'), '. Copy that token.'),
+    el('li', null, 'Paste both here.'));
+  return card('Slack', 'Direct messages, mentions and threads you’re in', accountStatus(a), a.connecting ? el('p', null, 'Connecting. This page will update.') : a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null,
+    a.on ? el('details', null, el('summary', null, 'How to get the tokens'), steps) : steps, user.node, listen.node, error,
+    el('.row', null, action(a.saved ? 'Test and save' : 'Test and connect', 'main', async () => changed(await call('save_slack', { user: user.input.value, app: listen.input.value }), 'Saved.'), error),
+      a.saved && action('Disconnect', 'danger', async () => { if (await sure('Disconnect Slack? Its saved tokens are deleted.', 'Disconnect')) changed(await call('remove_slack'), 'Disconnected.'); }, error)),
+    el('p.dim.small', null, a.on ? '' : 'Some workspaces need an administrator to approve the app. ', out(GUIDE + 'slack.md', 'What it shows, and where a reply goes'), '.'),
+    a.on && maySuggest('slack', 'Slack', 'Check that your workplace allows it.'));
 }
 // Only the cookies that were asked for leave the browser, from whatever way they were copied.
 function pickCookies(text, fields) {
   const out = {};
-  for (const { id } of fields) {
+  for (const { id, required } of fields) {
     const found = new RegExp('(?:^|[\\s;\'"{,])' + id + '["\']?\\s*[=:]\\s*["\']?([^;\\s\'",}]+)').exec(text);
+    if (!found && required === false) continue;
     if (!found) throw new Error('That doesn’t include ' + id + '. Copy it again once you’re signed in.');
     try { out[id] = decodeURIComponent(found[1]); } catch (e) { out[id] = found[1]; }
   }
@@ -255,7 +343,7 @@ function opening() {
       ['Install Quick Reply on the watch and open it once. Then open Apple’s ', 'Shortcuts', ' app on the iPhone.'],
       ['Tap ', '+', '. If it asks what the shortcut should do, tap ', 'Edit', ' at the top right.'],
       ['In the list of actions, tap ', 'Automation', ', then ', 'Notification', '.'],
-      ['Tap ', 'App', ' and choose a messaging app, then tap ', '+', ' to add the others. You don’t need a filter.'],
+      ['Tap ', 'App', ' and choose a messaging app, then tap ', '+', ' to add the others, such as WhatsApp or Slack. You don’t need a filter.'],
       ['Tap the search bar at the bottom, search for ', 'Launch Watch App', ' and add ', 'Launch Watch App on Watch', ', from Pebble.'],
       ['Tap ', 'Watch App', ' in that action and choose ', 'Quick Reply', '.'])),
     part('Make it run silently', steps(
@@ -295,7 +383,7 @@ function updatesCard() {
     !u.installing && el('.row', null, u.available && !u.by_hand && action('Install ' + u.latest, 'main', async () => { changed(await call('install_update'), 'Installing…'); returning(); }, error),
       action('Check now', '', async () => { const next = await call('check_updates'); changed(next, next.updates.available ? 'Version ' + next.updates.latest + ' is out.' : 'You have the latest version.'); }, error),
       out(RELEASES, u.available && u.by_hand ? 'Get it' : 'What’s new')),
-    !state.desktop && el('p.dim.small', null, 'This updates Quick Reply itself. Ollama and the WhatsApp and Messenger bridges are updated separately.'));
+    !state.desktop && el('p.dim.small', null, 'This updates Quick Reply itself. Ollama and the bridges to WhatsApp and other chat services are updated separately.'));
 }
 // A server is gone for a moment while it starts as the new version. This page has to come from that one too.
 async function returning() {
@@ -399,7 +487,7 @@ const pages = {
               el('span', null, 'Show chats that Messages filters', el('div.dim.small', null, 'Such as verification codes, deliveries and unknown senders. They stay in Messages either way.')))]),
         account('gmail', 'Gmail', 'Your primary inbox', ['Gmail address', 'you@gmail.com', 'email'], 'App password',
           el('p.dim.small', null, 'Not your Google password. Turn on 2-step verification, then make one at myaccount.google.com/apppasswords.'))],
-      [chat('whatsapp', 'WhatsApp', 'As a linked device, like WhatsApp Web'), chat('messenger', 'Messenger', 'As one more place you’re signed in')],
+      slack(), ...CHATS.filter(([name]) => state.accounts[name].ready).map((one) => chat(...one)), ...moreChats(),
       card('Demo conversations', 'Made-up people, to try the watch app safely', state.demo ? pill('On', 'warn') : pill('Off'),
         el('.row', null, action(state.demo ? 'Turn off' : 'Turn on', '', async () => changed(await call('demo', { on: !state.demo }), state.demo ? 'Demo off.' : 'Demo on.')),
           state.demo && action('Send a demo message', '', async () => changed(await call('demo_message'), 'A new demo message has arrived.')))),
@@ -529,6 +617,11 @@ const AI_HELP = {
   cloudflare: ['Everyone gets 10,000 neurons free each day, enough for hundreds of messages with this model. Make a token in the ', ['https://dash.cloudflare.com/?to=/:account/api-tokens', 'Cloudflare dashboard'], ' with the permission Workers AI: Read. Add Account Analytics: Read to see your usage here.'],
   custom: ['Any server that speaks OpenAI’s chat API: Groq, Mistral, LM Studio, llama.cpp and others. On your own network it can do without a key.'],
 };
+// Which of the services that ask first have been let in, for the warning about cloud models.
+function included() {
+  const names = [['slack', 'Slack'], ...CHATS].filter(([n]) => state.accounts[n].on && state.accounts[n].suggest).map(([, title]) => title);
+  return names.length ? ' ' + names.join(' and ') + (names.length > 1 ? ' are' : ' is') + ' included, as you chose under Accounts.' : '';
+}
 // The main model, or with `spare` the one that steps in for it.
 function aiCard(spare) {
   const panel = el('div'), error = problem(), ai = state.ai, pull = state.pull, main = ai.kind, now = spare ? ai.fallback.kind || 'off' : main;
@@ -571,7 +664,7 @@ function aiCard(spare) {
         toast(found.length + ' found. Clear the Model box to see them.');
         model.input.focus();
       }, error)),
-      el('.warning', null, el('b', null, 'Your messages leave your own computers.'), el('p.small', null, (spare ? 'When the main model fails on one that you’ve opened, it and the few before it go to ' : 'Each time one opens on the watch, it and the few before it go to ') + p.company + '. Names of the people are left out, but not what they wrote. Messages that look like they hold a password or code are left out, but it can’t spot every one.'),
+      el('.warning', null, el('b', null, 'Your messages leave your own computers.'), el('p.small', null, (spare ? 'When the main model fails on one that you’ve opened, it and the few before it go to ' : 'Each time one opens on the watch, it and the few before it go to ') + p.company + '. Names of the people are left out, but not what they wrote. Messages that look like they hold a password or code are left out, but it can’t spot every one.' + included()),
         el('label.check', null, agree, el('span', null, 'I understand')), both ? el('p.dim.small', null, ai.facts ? 'What your calendar and the weather say goes too, as you chose for the main model.' : 'What your calendar and the weather say stays here, as you chose for the main model.')
           : el('label.check', null, facts, el('span', null, 'Also send what my calendar and the weather say', el('div.dim.small', null, 'Only when a message is about them, and only busy or free, or the time of an event it names.' + (!spare && ai.providers[ai.fallback.kind] ? ' Counts for your fallback model too.' : '')))),
         el('label.check', null, photos, el('span', null, 'Also send photos people send me', el('div.dim.small', null, 'The newest one in a message you open goes to ' + p.company + '. ' + (spare ? 'If the Pebble app is set to describe photos, so do those that the main model may look at and couldn’t describe.' : 'If the Pebble app is set to describe photos, so do the last 3 in a chat you open.') + ' Photos can show faces, homes, documents and codes, and nothing is hidden first. Turns itself off if the model can’t look at them.')))),

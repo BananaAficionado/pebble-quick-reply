@@ -8,11 +8,11 @@ For a home server, NAS, Raspberry Pi or any computer that's always on. You set i
 
 ## Which way?
 
-| | Choose it for | WhatsApp and Messenger |
+| | Choose it for | [Chat services](#chat-services), such as WhatsApp |
 |---|---|---|
 | [**Docker, from a terminal**](#docker-from-a-terminal) | Linux, a Mac, or Windows with WSL | Yes |
 | [**An app manager**](#an-app-manager) | Portainer, Synology, Unraid, CasaOS and the like | No |
-| [**TrueNAS**](truenas.md) | TrueNAS 24.10 or later | No |
+| [**TrueNAS**](truenas.md) | TrueNAS 24.10 or later | [By hand](truenas.md#chat-services) |
 | [**Without Docker**](#without-docker) | A computer with Python | No |
 
 It needs about 256 MB of memory, plus about 3 GB if it runs the AI model too.
@@ -125,36 +125,138 @@ It runs until you close the window. Use your system's own way to start it with t
 
 Carry on with **[Set up the watch and iPhone](phone.md)**. It takes you through the watch app, pairing, your accounts and the shortcut.
 
-## WhatsApp and Messenger
+## Chat services
 
 > [!WARNING]
-> Neither has an official way for an app to answer from a personal account, and Meta's terms don't allow unofficial ones.
-> **Your account could be locked or banned.**
+> None of these has an official way for a small app like this to answer from your personal account. **Your account could be locked or
+> banned.** Read the risk of each one first.
 
-To add them anyway:
+Each is optional. Add the ones you want by name, then connect them under **Accounts**:
 
 ```sh
-./quick-reply chats
+./quick-reply chats telegram
 ```
 
-Then connect each under **Accounts**. This needs the Docker version and about 200 MB more memory. It runs the bridges that
+| Service | Name | How it connects | The risk |
+|---|---|---|---|
+| WhatsApp | `whatsapp` | As a linked device, with a QR code | Its terms don't allow unofficial apps. Bans are possible, most likely for new accounts |
+| Messenger | `messenger` | With your Facebook sign-in | Meta's terms don't allow unofficial apps. It may lock the account until you confirm it's you |
+| Telegram | `telegram` | As one more device, with a QR code, and [an ID you make](#telegram) | Allowed, but accounts that use other apps are watched. New ones are the most at risk |
+| Signal | `signal` | As a linked device, with a QR code | Its terms forbid use it hasn't authorised, and it may end anyone's access. The bridge's guide doesn't mention bans |
+| Instagram | `instagram` | With your Instagram sign-in | Meta's terms don't allow unofficial apps. It may lock the account until you confirm it's you or change your password |
+| Discord | `discord` | As one more device, with a QR code | The clearest ban of them all: connecting an ordinary account to a program is forbidden, and can end it |
+
+`./quick-reply chats` without a name adds WhatsApp and Messenger.
+
+This needs the Docker version, and about 200 MB more memory for the first, and less for each one after. It runs the bridges that
 [mautrix](https://github.com/mautrix) publishes, unmodified, and a private Matrix server between them and Quick Reply. That server
 has no way to the internet, and keeps messages for 7 days.
 
 What keeps the risk low, following the bridges' own [advice](https://docs.mau.fi/bridges/go/whatsapp/authentication.html):
 
-- It signs in as an ordinary linked device, on your home connection.
+- It signs in as an ordinary device, on your home connection.
 - It sends only what you pick on the watch, and only in conversations that already exist. It can't start one, send in bulk, or reply by
   itself.
 - Use an established account with your normal phone number. Don't connect a new one.
 - Turn on two-factor authentication for Facebook first.
 - Keep the bridges current. New versions come out monthly: change the version in `compose.yaml`, then run `./quick-reply update`.
 
-Chats you've archived in WhatsApp are left out, even when a new message arrives. If **Keep chats archived** is off in WhatsApp, a new
+To stop, choose **Disconnect** on the page, or remove it from the list of devices in the service's own app.
+
+### Add one to a server you already have
+
+Your sign-ins, settings and messages stay. The new service gets keys of its own, and nothing of the others is rewritten.
+
+1. Copy the `data` folder and `.env` somewhere private, in case you want to go back.
+2. Get the new version: `git pull`
+3. Add the service: `./quick-reply chats telegram`
+4. Quick Reply stops for about a minute while it restarts. Then connect the service under **Accounts**.
+
+On TrueNAS, see [Chat services on TrueNAS](truenas.md#chat-services).
+
+### What the watch shows
+
+People and small groups work as they do in the service's own app. Busy places would fill the watch's list of 15, so there
+you see only what's meant for you:
+
+| Place | On the watch |
+|---|---|
+| Telegram groups of more than 20 people, and topics | Messages that mention you or answer you, as `Hiking · Sam`. Your reply answers that message, in the group |
+| Telegram channels, and groups you can't write in | The same, without a way to reply |
+| Discord servers you choose | Posts that mention you or answer you, as `#general · Sam`. Threads you're in, each as its own conversation |
+| Requests from strangers, and people you've blocked | Nothing, where the service tells them apart. Discord doesn't |
+
+### WhatsApp
+
+Chats you've archived are left out, even when a new message arrives. If **Keep chats archived** is off in WhatsApp, a new
 message can bring a chat back there but not here. To include them all, open Quick Reply's settings in the
 Pebble app and turn on **Show archived chats** under **Connected apps**.
 
-To stop, choose **Disconnect** on the page, or remove it under **Linked Devices** in WhatsApp.
+### Telegram
+
+Telegram gives each person who asks an ID for their own app, and the bridge can't sign in without one. The page takes you through it:
+
+1. Open [my.telegram.org/apps](https://my.telegram.org/apps) and sign in with your phone number.
+2. Fill in the form. Any title and short name will do. For the platform, choose **Desktop**.
+3. Copy `api_id` and `api_hash` to Quick Reply's page. Treat them like a password.
+4. Scan the QR code, in Telegram under **Settings**, **Devices**, **Link Desktop Device**.
+
+Telegram [says](https://core.telegram.org/api/obtaining_api_id) that accounts using other apps are "put under observation". The bridge's
+authors [say](https://docs.mau.fi/bridges/go/telegram/authentication.html) a well-established account is safe.
+
+**Suggested replies are off for Telegram** until you turn them on, because its [terms](https://core.telegram.org/api/terms) limit using
+messages with AI. While they're off, no model sees its messages or photos. Quick replies and dictation still work.
+
+### Signal
+
+Quick Reply is one of your linked devices. If Signal offers to transfer your message history, choose not to.
+
+**Messages that disappear** are gone from Quick Reply when their time is up:
+
+- The time counts from when a message was sent, not from when you read it. So one with a short timer may be gone before you look, but it
+  never stays longer than in Signal.
+- They're deleted from memory, photos included, and from the message store within about 10 minutes. If the server is off at that moment, it
+  happens when it's back on.
+- A chat that's open on the watch keeps showing what it shows until you leave it. You can still answer.
+- No AI model sees them, so nothing is suggested. Quick replies and dictation still work.
+- For a photo or video that can be seen once, the watch only says that it came. Open it on your phone. Quick Reply's copy is deleted at once.
+
+The same goes for timers in the other services.
+
+### Instagram
+
+Turn on two-factor authentication before you connect it. Meta may ask you to confirm it's you, or to change your password. The bridge's
+authors [say more about this](https://docs.mau.fi/bridges/go/meta/authentication.html).
+
+- Message requests aren't shown. Accept one on your phone, and the conversation appears.
+- Creators' broadcast channels may be listed like any other conversation, as the bridge doesn't say which they are. If Instagram refuses a
+  reply there, the watch says so.
+- A photo or video that can be seen once is only named.
+
+### Discord
+
+Discord [forbids](https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots) running an ordinary account
+from a program, and says it can end the account if it finds one. The bridge's authors
+[say](https://docs.mau.fi/bridges/go/discord/authentication.html) it shouldn't look too suspicious by default. Quick Reply only sends what
+you pick, and asks Discord for as little as it can. It's still your account at stake, so don't connect one you can't afford to lose.
+
+**Direct messages** appear by themselves. The bridge refuses to write to people who aren't on your friends list, as Discord watches for that.
+The watch then says it wasn't sent.
+
+**Servers** are off until you choose them, under **Accounts**, **Discord**, **Choose servers**. A channel then counts from its next message.
+
+- A post that mentions you or answers you is shown as `#general · Sam`. Your reply answers that post, in the channel. `@everyone` and roles
+  don't count.
+- Photos in that post are shown above its words. In direct messages and threads they come after the words, as in Discord.
+- A photo or video marked as a spoiler is only named, and no model sees it.
+- A thread you started, wrote in or were mentioned in is a conversation of its own. Your reply goes to the thread.
+- A thread isn't shown if it hangs from a post older than the bridge knows, if you only joined it without writing, or if it's in a forum.
+- Announcement channels have no way to reply. Discord doesn't tell the bridge where else you can't write. If it refuses a reply, the watch
+  says so and stops offering one there.
+
+If the QR code doesn't work, Discord may have asked for a CAPTCHA. The page has another way, with a computer's browser.
+
+After you disconnect, also remove it in Discord under **Settings**, **Devices**.
 
 ## Look after it
 
@@ -165,7 +267,7 @@ The management page shows whether everything is connected, and lets you change i
 | `./quick-reply status` | Says whether it's running and answering |
 | `./quick-reply logs` | Shows what it prints |
 | `./quick-reply update` | Rebuilds. Run `git pull` first |
-| `./quick-reply chats` | Adds WhatsApp and Messenger |
+| `./quick-reply chats NAME` | Adds a [chat service](#chat-services) |
 | `./quick-reply cloudflare` | Uses a [Cloudflare Tunnel](cloudflare.md) instead of Tailscale |
 | `./quick-reply pair` | Prints the pairing code |
 | `./quick-reply new-key` | Locks out every paired phone, such as a lost one |

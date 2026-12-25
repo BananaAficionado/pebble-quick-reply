@@ -3,8 +3,8 @@
 This is the app for a **computer with a desktop**. It has an icon in the tray and its own window. **About 20 minutes.**
 
 > [!NOTE]
-> For a machine without a screen, a NAS or a Raspberry Pi, use the [server](server.md) instead. It also adds WhatsApp and
-> Messenger.
+> For a machine without a screen, a NAS or a Raspberry Pi, use the [server](server.md) instead. It also adds WhatsApp
+> and other chat services.
 
 > [!WARNING]
 > The Linux version is new. It's built and tested automatically, but hasn't had much use on real computers yet. Please
@@ -16,7 +16,7 @@ You need:
 
 - a 64-bit Intel or AMD computer with a desktop from **2022 or later**, such as Ubuntu 22.04
 - an iPhone with the **Pebble app**, and a Pebble Time, Time 2, Round 2 or 2 Duo
-- for iMessage, a **Mac that stays on**, with [BlueBubbles](imessage.md). Gmail needs no Mac
+- for iMessage, a **Mac that stays on**, with [BlueBubbles](imessage.md). Gmail and [Slack](slack.md) need no Mac
 
 ## 1. Install the app
 

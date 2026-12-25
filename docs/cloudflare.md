@@ -78,7 +78,7 @@ your tunnel. The free plan allows 100,000 requests a day, far more than a watch 
 
 ## Can the whole server run on Cloudflare?
 
-No, and it's better that it doesn't. The server keeps connections open to your Mac and to WhatsApp and Messenger, which
+No, and it's better that it doesn't. The server keeps connections open to your Mac and to services like WhatsApp, which
 Workers can't do. It would also put your messages on somebody else's computers.
 
 Cloudflare can run just the AI model for you, free for most people. That does send it your messages: see

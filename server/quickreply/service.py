@@ -5,6 +5,7 @@ import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
+from dataclasses import replace
 
 from . import guard
 from .model import Message, Offline, Uncertain, told
@@ -30,13 +31,14 @@ class Service:
         self._sent = OrderedDict()
         self._answered = set()  # A sent email isn't in the inbox, so Gmail can't tell us.
         self._read = {}  # What had been said in each conversation when a watch last opened it.
-        self._readers = ThreadPoolExecutor(8)
+        self._readers = ThreadPoolExecutor(12)  # One for each service, so that none waits for another.
         self._model = ThreadPoolExecutor(1)
         self._opened = ThreadPoolExecutor(2)  # For opened messages when there's a fallback, so none waits behind another.
         self._early = set()  # Which suggestions were asked for ahead, without a fallback.
         self._looker = ThreadPoolExecutor(2)
         self._descriptions = OrderedDict()  # What photos show. In memory only, as messages are.
         self._thumbs, self._shrinking = OrderedDict(), threading.Lock()
+        self._seen = OrderedDict()  # Conversations that were looked at, so one can be answered after what it said has disappeared.
         self._latest = {}  # The last message of each conversation that was read, which can say more than the list does.
         self._stopped = threading.Event()
         self.errors = {}  # What is wrong with each connector that isn't answering.
@@ -52,12 +54,24 @@ class Service:
     def stop(self):
         """For when another takes over. Lets what is under way finish."""
         self._stopped.set()
+        for c in self._connectors.values():
+            if hasattr(c, "stop"):
+                c.stop()
         self._readers.shutdown(wait=False)
         self._model.shutdown(wait=False)
         self._looker.shutdown(wait=False)
         self._opened.shutdown(wait=False)
 
+    def _forget(self):
+        """Drops what's kept of messages that have disappeared."""
+        with self._lock:
+            now = time.time()
+            self._latest = {chat: m for chat, m in self._latest.items() if not 0 < m.until <= now}
+            if any(0 < t.until <= now for t in self._known.values()):
+                self._known, self._listed_at = {}, 0
+
     def threads(self, max_age=10):
+        self._forget()
         with self._lock:
             fresh = time.monotonic() - self._listed_at < max_age and self._listed_at
         if not fresh:
@@ -87,13 +101,20 @@ class Service:
             with self._lock:
                 thread = self._known.get(thread_id)
         if thread is None:
+            thread = self._seen.get(thread_id)
+        if thread is None:
             raise KeyError(thread_id)
         return thread
 
     def messages(self, thread):
         messages = self._connectors[thread.service].messages(thread)
-        if messages:
-            self._latest[thread.id] = messages[-1]
+        with self._lock:
+            if thread.until:
+                self._seen[thread.id] = replace(thread, preview="", until=0)
+                while len(self._seen) > 20:
+                    self._seen.popitem(last=False)
+            if messages:
+                self._latest[thread.id] = messages[-1]
         return messages
 
     # Photos, for a watch that wants to be told what they show
@@ -103,9 +124,13 @@ class Service:
         """Whether photos may go to the model, and it can look at them."""
         return bool(getattr(self._suggester, "pictures", False))
 
+    def _may_think(self, thread):
+        """Whether a model may see what's in a conversation. A connector can say no for all of its own."""
+        return self._suggester is not None and getattr(self._connectors[thread.service], "suggest", True)
+
     def look(self, thread, messages, only=None):
         """Has the model describe the newest photos from others, once each, or `only` the one with that ID."""
-        if not self.sees:
+        if not self.sees or not self._may_think(thread):
             return []
         held, jobs = guard.withheld(messages), []
         held |= guard.beside(messages, held)
@@ -129,7 +154,10 @@ class Service:
             if key not in self._thumbs:
                 message = next((m for m in self.messages(thread) if m.id == message_id and m.picture), None)
                 try:
-                    self._thumbs[key] = thumbnail(message.picture(), width, height) if message else b""
+                    small = thumbnail(message.picture(), width, height) if message else b""
+                    if message and message.until:
+                        return small
+                    self._thumbs[key] = small
                 except Exception as e:  # Not what it says, as that can hold an address with a password.
                     print("thumbnail: %s" % type(e).__name__, flush=True)
                     return b""
@@ -238,7 +266,7 @@ class Service:
             self._model.submit(getattr(self._suggester, "ahead", self._suggester), "Sam", [Message("rehearsal", t, 0) for t in text.split("|")], None, False)
 
     def _wants_reply(self, thread):
-        return (self._suggester is not None and thread.can_reply and not thread.last_me
+        return (self._may_think(thread) and thread.can_reply and not thread.last_me
                 and (thread.id, thread.last_id) not in self._answered)
 
     def suggestions(self, thread, wait=None):

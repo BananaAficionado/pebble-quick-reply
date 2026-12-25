@@ -16,7 +16,8 @@ Usage: ./quick-reply COMMAND
   logs              Follow what it prints
   update            Rebuild after replacing the program's files
 
-  chats             Add WhatsApp and Messenger, which you then connect on the page
+  chats [NAME...]   Add chat services, which you then connect on the page: whatsapp, messenger, telegram,
+                    signal, instagram, discord. Without a name, WhatsApp and Messenger
   cloudflare        Reach it through a Cloudflare Tunnel instead of Tailscale
   admin             The management page's address
   pair              The pairing code for the Pebble app
@@ -99,10 +100,12 @@ END
   chats)
     ready
     compose build quick-reply
-    compose run --rm --no-deps -T quick-reply python -m quickreply.chats /data/chats
-    with chats
+    shift
+    compose run --rm --no-deps -T quick-reply python -m quickreply.chats /data/chats "$@"
+    for name in "${@:-chats}"; do with "$name"; done
+    # The message store reads its list of bridges as it starts, and none should be talking to it then.
+    compose stop
     compose up -d
-    compose restart quick-reply
     echo "Connect them under Accounts at $(page)"
     ;;
   cloudflare)

@@ -1,7 +1,7 @@
 # Quick Reply in one file, for TrueNAS (Install via YAML), Portainer, Synology and the like, or on its own:
 #   docker compose -f simple.yaml up -d
 # Then open http://THIS-COMPUTER:8788 and sign in with the password below. The rest is done there.
-# WhatsApp and Messenger need the full setup: see the README.
+# WhatsApp and the other chat services need the full setup: see docs/server.md.
 services:
   quick-reply:
     image: ghcr.io/bananaaficionado/pebble-quick-reply:latest
