@@ -17,10 +17,10 @@ HOW TO SET IT UP
 4. Make the iPhone shortcut that opens the app when a message arrives. The settings page shows how.
 
 WORKS WITH
-iMessage, WhatsApp, Messenger and Gmail. This is an early version, and replying is still being tested on each. WhatsApp and Messenger need the server version, and have no official way to do this: it's against Meta's terms, and your account could be locked or banned. Read the guide first.
+iMessage, Gmail, WhatsApp, Messenger and Telegram. This is an early version, and replying is still being tested on each. All but iMessage and Gmail need the server version, and your account with them could be locked or banned: WhatsApp and Messenger don't allow unofficial apps. Read the guide first.
 
 PRIVATE
-Everything between phone and computer is encrypted. Your messages aren't stored; the optional WhatsApp and Messenger add-on keeps them for 7 days.
+Everything between phone and computer is encrypted. Your messages aren't stored; the optional chat services, such as WhatsApp, keep them for 7 days.
 
 SUGGESTED REPLIES are optional. They come from an AI model on your own computer, or one you choose, such as Claude, ChatGPT, Gemini or Cloudflare. If you choose one of those, messages you open are sent to that company. Photos are sent only if you turn that on.
 

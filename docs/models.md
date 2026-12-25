@@ -150,7 +150,7 @@ What limits it:
 - Quick Reply doesn't keep it.
 - If a provider refuses a photo, it answers from the words alone, and gets no more photos until you save the settings or restart.
 
-Photos from iMessage, WhatsApp and Messenger work. GIFs, stickers, videos and Gmail attachments don't. Replies are still only text.
+Photos from iMessage and the chat services work. GIFs, stickers, videos and Gmail attachments don't. Replies are still only text.
 
 ### Photos on the watch
 

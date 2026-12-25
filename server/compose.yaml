@@ -57,10 +57,11 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
-  # WhatsApp and Messenger: ./quick-reply chats turns these on. They are mautrix's own bridges, which
-  # sign in as a linked device, and a private Matrix server that has no way to the internet.
+  # WhatsApp and other chat services. ./quick-reply chats turns on the ones you name. They are mautrix's own bridges,
+  # which sign in as a linked device, and a private Matrix server that has no way to the internet.
+  # "chats" is WhatsApp and Messenger together.
   matrix:
-    profiles: [chats]
+    profiles: [chats, whatsapp, messenger, telegram]
     image: ghcr.io/element-hq/synapse:v1.167.1
     restart: unless-stopped
     user: ${QR_USER:?run ./quick-reply setup}
@@ -71,7 +72,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
   whatsapp: &bridge
-    profiles: [chats]
+    profiles: [chats, whatsapp]
     image: dock.mau.dev/mautrix/whatsapp:v26.12
     restart: unless-stopped
     user: ${QR_USER:?run ./quick-reply setup}
@@ -84,11 +85,20 @@ services:
     security_opt: ["no-new-privileges:true"]
   messenger:
     <<: *bridge
+    profiles: [chats, messenger]
     # Their newest build: v26.12 gives up when Facebook asks for a security check, and they delete builds between versions,
     # so one can't be named here. Go back to a version number once v27.01 is out.
     image: dock.mau.dev/mautrix/meta:latest
     entrypoint: [/usr/bin/mautrix-meta, -c, /data/config.yaml]
     volumes: ["./data/chats/messenger:/data"]
+  telegram:
+    <<: *bridge
+    profiles: [telegram]
+    image: dock.mau.dev/mautrix/telegram:v26.12
+    # Its settings aren't there until you've given the page an ID from Telegram.
+    init: true
+    entrypoint: [/bin/sh, -c, "until [ -s /data/config.yaml ]; do sleep 2; done; exec /usr/bin/mautrix-telegram -c /data/config.yaml"]
+    volumes: ["./data/chats/telegram:/data"]
 
 networks:
   chats:

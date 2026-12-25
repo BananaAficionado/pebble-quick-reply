@@ -10,6 +10,7 @@ import urllib.request
 from collections import deque
 
 from . import cloud, context
+from .chats import added
 from .demo import Trial
 from .fallback import Fallback
 from .secure import Channel
@@ -37,12 +38,15 @@ def connectors(env, folder=None):
     if env.get("BLUEBUBBLES_URL") and env.get("BLUEBUBBLES_PASSWORD"):
         from .imessage import IMessage
         out.append(IMessage(env["BLUEBUBBLES_URL"], env["BLUEBUBBLES_PASSWORD"], env.get("QR_FILTERED") == "1"))
-    for name in ("whatsapp", "messenger"):
+    for name in added(env):
         if env.get("QR_MATRIX_URL") and env.get("QR_" + name.upper()) == "1":
-            from .matrix import Archive, Chats
-            keeps = name == "whatsapp" and folder
-            out.append(Chats(name, env["QR_MATRIX_URL"], env["QR_MATRIX_TOKEN"], env["QR_BRIDGE_SECRET"],
-                             archive=Archive(os.path.join(folder, "chats", name, name + ".db")) if keeps else None))
+            from .matrix import Archive, Chats, Sizes
+            more, kept = {}, os.path.join(folder, "chats", name, name + ".db") if folder else None
+            if kept and name == "whatsapp":
+                more["archive"] = Archive(kept)
+            elif name == "telegram":
+                more = {"sizes": Sizes(kept) if kept else None, "suggest": env.get("QR_TELEGRAM_AI") == "1"}
+            out.append(Chats(name, env["QR_MATRIX_URL"], env["QR_MATRIX_TOKEN"], env["QR_BRIDGE_SECRET"], **more))
     return out
 
 

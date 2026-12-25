@@ -51,6 +51,20 @@ jobs:
           # Archived chats come from the bridge's own list, so its layout has to stay as expected.
           docker compose exec -T quick-reply python -c "from quickreply.matrix import Archive; a = Archive('/data/chats/whatsapp/whatsapp.db'); a.refresh(); assert not a._failed"
           ./quick-reply chats | grep 'already set up'
+      - name: Add the others to the same server, keeping what's there
+        run: |
+          before=$(sha256sum data/chats/matrix/whatsapp.yaml data/chats/matrix/messenger.yaml data/chats/matrix/me.yaml)
+          ./quick-reply chats telegram
+          test "$before" = "$(sha256sum data/chats/matrix/whatsapp.yaml data/chats/matrix/messenger.yaml data/chats/matrix/me.yaml)"
+          ask() { curl -fsS -b jar -c jar -H 'X-Quick-Reply: 1' -d "$2" "http://127.0.0.1:8788/api/$1"; }
+          timeout 60 sh -c 'until ./quick-reply status; do sleep 2; done'
+          ask login '{"password": "only for this test"}'
+          sleep 10
+          ask chat_ways '{"name": "whatsapp"}' | grep '"qr"'
+          # Made up, so this can only get as far as Telegram being asked.
+          ask telegram_app '{"app": "1234567", "secret": "0123456789abcdef0123456789abcdef"}' > /dev/null
+          ask chat_ways '{"name": "telegram"}' | grep '"qr"'
+          docker compose exec -T quick-reply python -c "from quickreply.matrix import Sizes; Sizes('/data/chats/telegram/telegram.db').refresh()" | (! grep .)
       - if: failure()
         run: docker compose logs
   simple:

@@ -18,6 +18,7 @@ import threading
 import time
 import unittest
 from collections import OrderedDict
+from concurrent.futures import wait
 from unittest import mock
 from zoneinfo import ZoneInfo
 from datetime import date, datetime, timedelta, timezone
@@ -35,7 +36,7 @@ from PIL import Image
 from quickreply.__main__ import Server, handler, run, begin
 from quickreply.demo import Demo
 from quickreply import admin, chats, cloud, desktop, fallback, guard, pair, pictures, thumbs, updates
-from quickreply.matrix import Archive, Bridge, Chats, Matrix, Room
+from quickreply.matrix import Archive, Bridge, Chats, Matrix, Room, Sizes
 from quickreply.fallback import Fallback
 from quickreply.gmail import Gmail, body_text
 from quickreply.host import Host, suggester
@@ -537,7 +538,7 @@ class Reading(unittest.TestCase):
         self.assertEqual([b["model"] for _, path, b in seen if path == "/api/chat"], ["qwen3:1.7b"])
 
 
-class ChatRooms(unittest.TestCase):
+class InRooms(unittest.TestCase):
     ROOM, SAM = "!r:quickreply.local", "@whatsapp_1:quickreply.local"
 
     def setUp(self):
@@ -569,6 +570,8 @@ class ChatRooms(unittest.TestCase):
         threading.Timer(0.05, lambda: self.take({"type": "com.beeper.message_send_status", "content": status, "sender": "b"})).start()
         return {"event_id": "$mine"}
 
+
+class ChatRooms(InRooms):
     def test_reads_a_conversation(self):
         self.assertEqual(self.chats.threads(), [])  # Nothing said yet.
         self.take(self.said("$1", "Hi"), self.said("$2", "beach.jpg", kind="m.image", filename="beach.jpg"),
@@ -694,6 +697,152 @@ class ChatRooms(unittest.TestCase):
             before = {p: p.read_bytes() for p in files}
             self.assertFalse(chats.set_up(os.path.join(folder, "chats"), settings))
             self.assertEqual(before, {p: p.read_bytes() for p in files})
+
+    def test_adding_a_service_keeps_the_others(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings, at = Settings(os.path.join(folder, "settings.env")), os.path.join(folder, "chats")
+            self.assertEqual(chats.set_up(at, settings), ["whatsapp", "messenger"])
+            settings.save({"QR_WHATSAPP": "1"})
+            # As an older version left it, and used since.
+            settings._path and Path(settings._path).write_text("".join(
+                row for row in Path(settings._path).read_text().splitlines(True) if not row.startswith("QR_CHATS")))
+            Path(at, "whatsapp", "whatsapp.db").write_bytes(b"the sign-in")
+            Path(at, "matrix", "matrix.db").write_bytes(b"the messages")
+            home, was = Path(at, "matrix", "homeserver.yaml"), settings.all()
+            before = {p: p.read_bytes() for p in Path(at).rglob("*") if p.is_file()}
+            matrix = json.loads(before.pop(home))
+
+            self.assertEqual(chats.set_up(at, settings, ["telegram", "whatsapp"]), ["telegram"])
+            self.assertEqual(before, {p: p.read_bytes() for p in before})
+            self.assertEqual(settings.all(), dict(was, QR_CHATS="whatsapp,messenger,telegram"))
+            matrix["app_service_config_files"].append("/data/telegram.yaml")
+            self.assertEqual(json.loads(home.read_text()), matrix)
+            self.assertEqual(chats.set_up(at, settings, ["telegram"]), [])
+
+            added = json.loads(Path(at, "matrix", "telegram.yaml").read_text())
+            self.assertNotIn(added["as_token"], "".join(map(str, before.values())))
+            self.assertTrue(chats.waiting(at, "telegram"))
+            chats.finish(at, "telegram", {"api_id": 1234567, "api_hash": "0" * 32})
+            self.assertFalse(chats.waiting(at, "telegram"))
+            made = json.loads(Path(at, "telegram", "config.yaml").read_text())
+            self.assertEqual((made["network"]["api_id"], made["appservice"]["as_token"]), (1234567, added["as_token"]))
+            self.assertEqual(made["double_puppet"]["secrets"]["quickreply.local"], "as_token:" + was["QR_MATRIX_TOKEN"])
+            self.assertTrue(all(private(p) for p in Path(folder).rglob("*") if p.is_file() and p.suffix != ".db" and p != Path(settings._path)))
+
+    def test_a_changed_message_store_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings, at = Settings(os.path.join(folder, "settings.env")), os.path.join(folder, "chats")
+            chats.set_up(at, settings, ["whatsapp"])
+            Path(at, "matrix", "homeserver.yaml").write_text("server_name: mine\n")
+            before = {p: p.read_bytes() for p in Path(folder).rglob("*") if p.is_file()}
+            with mock.patch.dict(os.environ, QR_SETTINGS=settings._path):
+                self.assertIn("Nothing was changed", chats.main(at, ["telegram"]))
+                self.assertIn("no telegrm", chats.main(at, ["telegrm"]))
+            self.assertEqual(before, {p: p.read_bytes() for p in Path(folder).rglob("*") if p.is_file()})
+
+
+class CrowdedRooms(InRooms):
+    """Places too busy for the watch's list, where only what's meant for me is shown."""
+
+    def setUp(self):
+        super().setUp()
+        self.chats = Chats("telegram", "", "", "", self.matrix, self.bridge)
+        self.name("Hiking", "channel:7")
+
+    def name(self, name, chat, **power):
+        self.take(state=[self.state("m.bridge", "x", {"bridgebot": "@telegrambot:quickreply.local", "channel": {"id": chat}}),
+                         self.state("m.room.name", "", {"name": name}), self.state("m.room.power_levels", "", power)])
+
+    def crowd(self, people):
+        self.take(state=[self.state("m.room.member", "@telegram_%d:quickreply.local" % n, {"membership": "join", "displayname": "Person %d" % n})
+                         for n in range(people)])
+
+    ASKED = {"m.mentions": {"user_ids": ["@me:quickreply.local"]}}
+
+    def listed(self):
+        return [(t.name, t.preview, t.can_reply) for t in self.chats.threads()]
+
+    def test_a_small_group_is_an_ordinary_chat(self):
+        self.crowd(5)
+        self.take(self.said("$1", "Who's in?"))
+        self.assertEqual(self.listed(), [("Hiking", "Who's in?", True)])
+
+    def test_a_big_group_shows_only_what_is_meant_for_me(self):
+        self.crowd(30)
+        self.take(self.said("$1", "Nice day"), self.said("$2", "Me too", "@me:quickreply.local"))
+        self.assertEqual(self.listed(), [])  # My own post waits for an answer.
+        self.take(self.said("$3", "@me are you coming?", **self.ASKED), *(self.said("$x%d" % n, "Chatter") for n in range(60)))
+        self.assertEqual(self.listed(), [("Hiking \u00b7 Sam", "@me are you coming?", True)])
+        thread, = self.chats.threads()
+        self.assertEqual([m.text for m in self.chats.messages(thread)], ["Me too", "@me are you coming?"])
+        self.chats.send(thread, "On my way")
+        self.assertEqual(self.sent[-1]["m.relates_to"], {"m.in_reply_to": {"event_id": "$3"}})
+        self.take({"type": "m.room.redaction", "redacts": "$3", "content": {}, "sender": self.SAM, "event_id": "$4"})
+        self.assertEqual(self.listed(), [])
+
+    def test_a_group_that_hides_its_people_is_still_big(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            path = os.path.join(folder, "telegram.db")
+            db = sqlite3.connect(path)
+            self.addCleanup(db.close)
+            db.execute("CREATE TABLE portal (id TEXT, mxid TEXT, metadata jsonb NOT NULL)")
+            db.execute("INSERT INTO portal VALUES ('channel:7', ?, '{\"member_count\": 5000}')", (self.ROOM,))
+            db.commit()
+            self.chats._sizes = Sizes(path)
+            self.take(self.said("$1", "Chatter"))
+            self.assertEqual(self.listed(), [])
+
+    def test_topics_and_read_only_channels(self):
+        self.name("Plans - Hiking", "channel:7:12")
+        self.take(self.said("$1", "Chatter"), self.said("$2", "@me?", **self.ASKED))
+        self.assertEqual(self.listed(), [("Plans - Hiking \u00b7 Sam", "@me?", True)])
+        self.name("News", "channel:8", events_default=42)
+        self.assertEqual(self.listed(), [("News \u00b7 Sam", "@me?", False)])
+        self.name("Sam", "user:1", events_default=42)  # A person is never a crowd.
+        self.assertEqual(self.listed(), [("Sam", "@me?", False)])
+
+    def test_mentions_from_before_it_started(self):
+        self.crowd(30)
+        self.take(self.said("$9", "@me now", **self.ASKED))
+        early = dict(self.said("$1", "@me before", **self.ASKED), origin_server_ts=1000 * 1600000000)
+        self.matrix._call = lambda *a, **query: {"notifications": [{"room_id": r, "event": early} for r in (self.ROOM, "!left:quickreply.local")]}
+        self.matrix._look_back()
+        self.matrix._look_back()
+        self.assertEqual([m.text for m in self.chats.messages(self.chats.threads()[0])], ["@me before", "@me now"])
+
+    def test_no_answer_from_the_service_is_not_a_no(self):
+        self.take(self.said("$1", "Hi"))
+        self.outcome = "FAIL_RETRIABLE"
+        with self.assertRaisesRegex(Uncertain, "Not allowed"):
+            self.chats.send(self.chats.threads()[0], "Hello")
+
+    def test_requests_from_strangers_are_left_out(self):
+        self.take(self.said("$1", "Buy now"), state=[self.state("m.bridge", "x", {
+            "bridgebot": "@telegrambot:quickreply.local", "channel": {"id": "user:1", "com.beeper.message_request": True}})])
+        self.assertEqual(self.listed(), [])
+
+    def test_no_model_sees_telegram_unless_allowed(self):
+        self.take(self.said("$1", "Do you want dinner?"), self.said("$2", "b.jpg", kind="m.image", url="mxc://quickreply.local/a"))
+        asked = []
+
+        class Model:
+            pictures = True
+
+            def __call__(self, name, messages):
+                asked.append(name)
+                return ["Yes"]
+
+            def describe(self, message):
+                asked.append(message.id)
+                return "a dog"
+        for allowed in (False, True):
+            self.chats.suggest = allowed
+            service = Service([self.chats], Model())
+            self.addCleanup(service.stop)
+            thread, = service.threads()[0]
+            self.assertEqual(service.suggestions(thread), ["Yes"] if allowed else [])
+            wait(service.look(thread, service.messages(thread)))
+            self.assertEqual(bool(asked), allowed)
 
 
 def provider(answers, seen, headers=()):
@@ -2047,6 +2196,25 @@ class ManagementPage(unittest.TestCase):
             self.assertFalse(done["state"]["demo"])
             self.assertFalse(self.call("chat_remove", {"name": "whatsapp"})[1]["accounts"]["whatsapp"]["on"])
         self.assertEqual(self.call("chat_start", {"name": "../x", "way": "qr"})[0], 400)
+
+    def test_telegram_waits_for_an_id_of_its_own(self):
+        self.sign_in()
+        self.assertIn("quick-reply chats telegram", self.call("telegram_app", {"app": "1234567", "secret": "a" * 32})[1]["error"])
+        folder = os.path.join(self.settings.folder, "chats")
+        chats.set_up(folder, self.settings, ["telegram"])
+        accounts = self.call("state")[1]["accounts"]
+        self.assertEqual((accounts["telegram"]["ready"], accounts["telegram"]["waits"], accounts["whatsapp"]["ready"]), (True, True, False))
+        for app, secret in (("", "a" * 32), ("12x", "a" * 32), ("1234567", "a" * 31), ("1234567", "a" * 31 + '"')):
+            self.assertEqual(self.call("telegram_app", {"app": app, "secret": secret})[0], 400)
+        with mock.patch("quickreply.admin.Bridge.problem", lambda b: "it isn't signed in"):
+            status, body = self.call("telegram_app", {"app": " 1234567 ", "secret": "A" * 32})
+            self.assertEqual((status, body["accounts"]["telegram"]["waits"], body["message"]), (200, False, "Saved. Now sign in."))
+            self.assertNotIn("a" * 32, json.dumps(body))
+            self.assertIn("restart", self.call("telegram_app", {"app": "7654321", "secret": "b" * 32})[1]["message"])
+        self.assertNotIn("a" * 32, Path(self.path).read_text())
+        self.assertFalse(body["accounts"]["telegram"]["suggest"])
+        self.assertTrue(self.call("chat_suggestions", {"name": "telegram", "on": True})[1]["accounts"]["telegram"]["suggest"])
+        self.assertEqual(self.call("chat_suggestions", {"name": "whatsapp", "on": True})[0], 400)
 
     def test_every_kind_of_question_when_signing_in(self):
         self.sign_in()

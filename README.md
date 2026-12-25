@@ -34,7 +34,7 @@ Then, for all of them:
 
 > [!TIP]
 > **Which should I choose?** The computer has to be on and awake for the watch to reach it. If you have one that always is, use that. A
-> server also adds WhatsApp and Messenger.
+> server also adds WhatsApp, Messenger and Telegram.
 
 > [!IMPORTANT]
 > **On Android you don't need this.** Android lets the Pebble app use a notification's Reply button, so replies and dictation already work
@@ -48,7 +48,7 @@ Then, for all of them:
 - **Shows photos** as a small picture, or as a description from an AI model that can look at them. Both are off until you choose one.
   The black and white Pebble 2 Duo has descriptions only. [More](docs/models.md#photos)
 - **Keeps messages private.** Everything between phone and computer is encrypted. Messages aren't stored, except that WhatsApp and
-  Messenger, if you add them, keep the last 7 days. If you choose a cloud model, messages you open are sent to that company, and
+  the other chat services, if you add them, keep the last 7 days. If you choose a cloud model, messages you open are sent to that company, and
   photos only if you turn that on.
 - **Shows what the AI uses.** Response times, tokens, and how much of your plan is Quick Reply.
 - **Works by touch or buttons.** Scroll, tap and swipe on the Time 2 and Round 2, or use the buttons on any of them.
@@ -63,7 +63,7 @@ Then, for all of them:
 
 ```
 iPhone gets a message  →  a shortcut opens Quick Reply on the watch
-watch  ⇄  Pebble app on the iPhone  ⇄  your computer  ⇄  iMessage, WhatsApp, Messenger, Gmail
+watch  ⇄  Pebble app on the iPhone  ⇄  your computer  ⇄  iMessage, Gmail, WhatsApp and others
                                              └─ the AI model, there or in the cloud
 ```
 
@@ -78,7 +78,8 @@ An early version. It works with the demo conversations it starts with.
 |---|---|
 | iMessage | Connects to a real account; replying is still being tested. Needs an always-on Mac with [BlueBubbles](docs/imessage.md) |
 | Gmail | Built, not yet tried with a real account |
-| WhatsApp, Messenger | Server only. Both connect to a real account; replying is still being tested. Against Meta's terms: read [the risks](docs/server.md#whatsapp-and-messenger) |
+| WhatsApp, Messenger | Server only. Both connect to a real account; replying is still being tested. Against Meta's terms: read [the risks](docs/server.md#chat-services) |
+| Telegram | Server only. New: not yet tried with a real account. Read [the risks](docs/server.md#chat-services) |
 | Pebble 2 Duo | New. Tried in the emulator, not yet on a real watch |
 | Mac app | New. Tried on a Mac with Apple Silicon |
 | Windows and Linux apps | New. Built and tested automatically, but not yet used on real computers |

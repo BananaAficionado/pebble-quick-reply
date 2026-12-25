@@ -17,7 +17,28 @@ Already running the Ollama app? Delete the `ollama` part and its volume, and put
 **To update**, open **Settings** on Quick Reply's page. It can install new versions by itself, tell you, or not check. See
 **[Update Quick Reply](updates.md)**.
 
-WhatsApp and Messenger aren't in this version. They need the [full setup](server.md#docker-from-a-terminal) from a shell.
+WhatsApp and the other chat services aren't in this version. See below.
+
+## Chat services
+
+These take more work on TrueNAS. **Read [the risks](server.md#chat-services) first.** You need the data in a folder of your own instead
+of the `data` volume, such as `/mnt/POOL/apps/quick-reply/data`. In the app's YAML that's
+`volumes: ["/mnt/POOL/apps/quick-reply/data:/data"]`, with `user: "UID:GID"` set to the folder's owner.
+
+1. Take a snapshot of that folder's dataset, in case you want to go back.
+2. **Edit** the app and set Quick Reply's image to a version that has the service. An update installed from its page isn't enough here.
+3. In **System**, **Shell**, name the services you want. This writes their settings, and changes nothing about any you already have:
+
+   ```sh
+   sudo docker exec ix-quick-reply-quick-reply-1 python -m quickreply.chats /data/chats telegram
+   ```
+
+   If your app has another name, `sudo docker ps` shows what its container is called.
+4. **Edit** the app and add the service's part from [`server/compose.yaml`](../server/compose.yaml), and `matrix` and the `chats` network
+   if they aren't there. Take out the `profiles` lines, replace `./data` with your folder, and replace `${QR_USER:?…}` with your
+   `UID:GID`. Quick Reply's own part needs `networks: [chats, default]`.
+5. Save, then **stop the app and start it again**. The message store reads its list of services only as it starts.
+6. Connect the service under **Accounts** on Quick Reply's page.
 
 ## Later: the app catalog
 

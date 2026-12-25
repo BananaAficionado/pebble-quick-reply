@@ -23,9 +23,10 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from . import cloud, context
+from .chats import BRIDGES, added, finish, waiting
 from .host import DEFAULT_CANNED, addresses, connectors, fallback, listed, suggester
 from .fallback import PATIENCE
-from .matrix import CONNECTING, Bridge, Refused
+from .matrix import CONNECTING, MISSING, Bridge, Refused
 from .model import Message, Offline, Uncertain
 from .suggest import can_see
 
@@ -41,7 +42,7 @@ ACCOUNTS = {
     "gmail": {"where": "GMAIL_ADDRESS", "secret": "GMAIL_APP_PASSWORD"},
 }
 
-CHATS = {"whatsapp": "WhatsApp", "messenger": "Messenger"}
+CHATS = {name: b["title"] for name, b in BRIDGES.items()}
 
 
 class Wrong(Exception):
@@ -190,9 +191,11 @@ class Page:
                               "error": errors.get(name, "")}
         accounts["imessage"]["filtered"] = env.get("QR_FILTERED") == "1"
         for name in CHATS:
-            accounts[name] = {"ready": bool(env.get("QR_MATRIX_URL")), "on": name in running,
+            ready = name in added(env)
+            accounts[name] = {"ready": ready, "waits": ready and waiting(self._chats(), name), "on": name in running,
                               "ok": name in running and name not in offline, "error": errors.get(name, ""),
                               "connecting": errors.get(name) == CONNECTING}
+        accounts["telegram"]["suggest"] = env.get("QR_TELEGRAM_AI") == "1"
         return {
             "version": host.updates.version, "updates": host.updates.state(), "desktop": bool(host.desktop), "found": addresses(), "uptime": int(time.time() - host.started),
             "address": env.get("QR_ADDRESS", ""), "timezone": env.get("QR_TIMEZONE", ""),
@@ -277,19 +280,46 @@ class Page:
         return self._apply({needs["where"]: "", needs["secret"]: ""},
                            "Removed %s" % ("iMessage" if name == "imessage" else "Gmail"))
 
+    def _chats(self):
+        return os.path.join(self._settings.folder or "", "chats")
+
+    def telegram_app(self, app="", secret="", **_):
+        """The ID and hash that Telegram gives each person who asks. The bridge starts once it has them, and they go nowhere else."""
+        app, secret = app.strip(), secret.strip().lower()
+        if "telegram" not in added(self._env()):
+            raise Wrong("On the server, run ./quick-reply chats telegram first.")
+        if not re.fullmatch(r"[1-9]\d{3,11}", app):
+            raise Wrong("The api_id is a number, such as 12345678.")
+        if not re.fullmatch(r"[0-9a-f]{32}", secret):
+            raise Wrong("The api_hash is 32 letters and numbers.")
+        again = not waiting(self._chats(), "telegram")
+        finish(self._chats(), "telegram", {"api_id": int(app), "api_hash": secret})
+        self._host.note("Saved Telegram's app ID")
+        if again:
+            return dict(self.state(), message="Saved. Now restart the Telegram bridge: run ./quick-reply chats telegram on the server.")
+        until = time.monotonic() + 20
+        while time.monotonic() < until and Bridge("telegram", self._env()["QR_BRIDGE_SECRET"]).problem() == MISSING % "Telegram":
+            time.sleep(1)
+        return dict(self.state(), message="Saved. Now sign in.")
+
+    def chat_suggestions(self, name="", on=False, **_):
+        if name != "telegram":
+            raise Wrong("There's no such choice.")
+        return self._apply({"QR_TELEGRAM_AI": "1" if on else "0"}, "Turned suggestions for Telegram %s" % ("on" if on else "off"))
+
     def _bridge(self, name, run):
         """Has a bridge do something, putting what goes wrong in words."""
         env = self._env()
         if name not in CHATS:
             raise Wrong("There's no such account.")
-        if not env.get("QR_MATRIX_URL"):
-            raise Wrong("On the server, run ./quick-reply chats first.")
+        if name not in added(env):
+            raise Wrong("On the server, run ./quick-reply chats %s first." % name)
         try:
             return run(Bridge(name, env["QR_BRIDGE_SECRET"]))
         except Refused as e:
             raise Wrong(str(e) or "%s refused (%d)." % (CHATS[name], e.status)) from None
         except Offline:
-            raise Wrong("The %s bridge isn't running. On the server, run ./quick-reply chats." % CHATS[name]) from None
+            raise Wrong("The %s bridge isn't running. On the server, run ./quick-reply chats %s." % (CHATS[name], name)) from None
         except Uncertain:
             raise Wrong("%s took too long. Start again." % CHATS[name]) from None
 
