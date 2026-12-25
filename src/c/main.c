@@ -17,8 +17,8 @@ static bool s_open_newest;
 bool g_popup;
 
 static void show_status(const char *text, bool failed) {
-  window_set_background_color(s_window, failed ? ERROR_RED : g_look.back);
-  text_layer_set_text_color(s_status, failed ? GColorWhite : g_look.fore);
+  window_set_background_color(s_window, failed ? g_look.bad : g_look.back);
+  text_layer_set_text_color(s_status, failed ? g_look.on_bad : g_look.fore);
   snprintf(s_message, sizeof(s_message), "%s", text ? text : "");
   text_layer_set_text(s_status, s_message);
   layer_set_hidden(text_layer_get_layer(s_status), !text);
@@ -37,6 +37,7 @@ static uint16_t row_count(MenuLayer *menu, uint16_t section, void *context) { re
 static int16_t row_height(MenuLayer *menu, MenuIndex *index, void *context) { return FIT(86, 74, 56); }
 
 GColor service_color(const char *service) {
+  if (MONO) return ACCENT;  // Its name is always beside it.
   if (!strcmp(service, "imessage")) return GColorIslamicGreen;
   if (!strcmp(service, "whatsapp")) return GColorJaegerGreen;
   if (!strcmp(service, "messenger")) return GColorBlueMoon;
@@ -55,10 +56,10 @@ const char *service_name(const char *service) {
 static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *context) {
   GRect b = layer_get_bounds(cell);
   if (index->row == s_threads.count) {
-    if (s_offline[0]) {
-      graphics_context_set_fill_color(ctx, ERROR_RED);
+    if (s_offline[0] && !MONO) {  // There it would look selected.
+      graphics_context_set_fill_color(ctx, g_look.bad);
       graphics_fill_rect(ctx, b, 0, GCornerNone);
-      graphics_context_set_text_color(ctx, GColorWhite);
+      graphics_context_set_text_color(ctx, g_look.on_bad);
     }
     menu_cell_basic_draw(ctx, cell, "Refresh", s_offline[0] ? s_offline : NULL, NULL);
     return;

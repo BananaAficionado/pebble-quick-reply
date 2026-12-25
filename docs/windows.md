@@ -15,7 +15,7 @@ Quick Reply runs beside the clock and passes messages between your accounts and 
 You need:
 
 - a PC with **Windows 10 or 11**
-- an iPhone with the **Pebble app**, and a Pebble Time, Time 2 or Round 2
+- an iPhone with the **Pebble app**, and a Pebble Time, Time 2, Round 2 or 2 Duo
 - for iMessage, a **Mac that stays on**, with [BlueBubbles](imessage.md). Gmail needs no Mac
 
 ## 1. Install the app

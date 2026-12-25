@@ -22,8 +22,12 @@ static int clamp(int p) { return p < 0 ? 0 : p > 1000 ? 1000 : p; }
 static int times(int a, int b) { return a * b / 1000; }
 static int slowing(int p) { int left = 1000 - clamp(p); return 1000 - times(times(left, left), left); }
 
+// Without colours, what the other person says is outlined instead.
+static bool outlined(bool mine) { return MONO && !mine; }
+
 // What the other person says is halfway between the bubble and what's behind it, or grey if that would hardly show.
 static GColor theirs(GColor bubble, GColor back) {
+  if (MONO) return back;
   GColor out = back;
   out.r = (back.r + bubble.r + 1) / 2;
   out.g = (back.g + bubble.g + 1) / 2;
@@ -100,7 +104,9 @@ static void draw_said(GContext *ctx, GPoint c, int bottom, int hop, int size, GC
     h = times(h, shown);
     if (w < 8 || h < 8) continue;
     GRect box = GRect(mine ? c.x + ACROSS / 2 - w : c.x - ACROSS / 2, y - h, w, h);
-    fill(ctx, box, h * 4 / 10, GCornersAll & ~(mine ? GCornerBottomRight : GCornerBottomLeft), paper);
+    GCornerMask corners = GCornersAll & ~(mine ? GCornerBottomRight : GCornerBottomLeft);
+    fill(ctx, box, h * 4 / 10, corners, outlined(mine) ? bubble : paper);
+    if (outlined(mine)) fill(ctx, grect_inset(box, GEdgeInsets(2)), h * 4 / 10 - 2, corners, paper);
     if (shown > 850) draw_lines(ctx, GPoint(box.origin.x + 10, y - h / 2), w - 20, line, 1000, ink_on(paper, back, bubble));
   }
 }
@@ -112,7 +118,7 @@ static void draw_bubble(GContext *ctx, GPoint tip, int across, int down, int sid
   if (round > h / 2) round = h / 2;
   fill(ctx, GRect(tip.x - w / 2 - more, bottom - h - more, w + 2 * more, h + 2 * more), round + more, GCornersAll, color);
   int from = times(10, across) + more, to = times(2, across) - more;
-  for (int i = 0; i < tail; i++) {
+  for (int i = 0; i < tail + (more < 0 ? 2 * more : 0); i++) {
     int end = to + times(8, across) * i / tail;
     fill(ctx, GRect(side > 0 ? tip.x - from : tip.x + end, bottom - 1 + i, from - end + 1, 1), 0, GCornerNone, color);
   }
@@ -141,7 +147,9 @@ void draw_wait(GContext *ctx, GPoint c, GColor bubble, GColor back, int ms, int 
   if (!busy) side = pose.facing < 0 ? -1 : 1;
   if (busy && pose.up) draw_bubble(ctx, tip, across, down, side, times(9, size), 3, back);  // Stands out from what it passes.
   GColor paper = busy && side > 0 ? theirs(bubble, back) : bubble;
-  draw_bubble(ctx, tip, across, down, side, times(9, size), 0, paper);
+  bool line = busy && outlined(side < 0);
+  draw_bubble(ctx, tip, across, down, side, times(9, size), 0, line ? bubble : paper);
+  if (line && across > times(300, size)) draw_bubble(ctx, tip, across, down, side, times(9, size), -2, paper);
   if (!busy || across < times(400, size)) return;
 
   int middle = tip.y - times(6, down) - BODY(down) / 2;

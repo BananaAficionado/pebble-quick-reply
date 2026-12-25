@@ -229,19 +229,20 @@ static void fit_text(GRect b) {
 static void draw_result(GContext *ctx, GRect b) {
   bool sent = s_state == SENT;
   GPoint middle = grect_center_point(&b);
-  graphics_context_set_fill_color(ctx, sent ? GColorIslamicGreen : ERROR_RED);
+  GColor ink = sent ? g_look.on_good : g_look.on_bad;
+  graphics_context_set_fill_color(ctx, sent ? g_look.good : g_look.bad);
   graphics_fill_circle(ctx, middle, fx_mix(0, FIT(b.size.w * 6 / 10, 154, 113), s_result_in));
   if (s_result_in < 350) return;
   int p = (s_result_in - 350) * 1000 / 650;
   int rise = fx_mix(26, 0, p);
-  graphics_context_set_text_color(ctx, GColorWhite);
+  graphics_context_set_text_color(ctx, ink);
   GFont font = fonts_get_system_font(FONT_NAME);
   if (sent) {
     // The tick draws itself: a short stroke down, then the long one up.
     GPoint a = GPoint(middle.x - 24, middle.y - 18), c = GPoint(middle.x - 7, middle.y - 1),
            e = GPoint(middle.x + 26, middle.y - 38);
     int first = p < 350 ? p * 1000 / 350 : 1000, second = p < 350 ? 0 : (p - 350) * 1000 / 650;
-    graphics_context_set_stroke_color(ctx, GColorWhite);
+    graphics_context_set_stroke_color(ctx, ink);
     graphics_context_set_stroke_width(ctx, 7);
     graphics_draw_line(ctx, a, GPoint(fx_mix(a.x, c.x, first), fx_mix(a.y, c.y, first)));
     if (second) graphics_draw_line(ctx, c, GPoint(fx_mix(c.x, e.x, second), fx_mix(c.y, e.y, second)));

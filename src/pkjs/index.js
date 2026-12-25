@@ -30,12 +30,22 @@ function look() {
   return stored('settings', {}).look || { dark: false, accent: '0055aa' };
 }
 
+function platform() {
+  var watch = Pebble.getActiveWatchInfo && Pebble.getActiveWatchInfo();
+  return watch ? watch.platform : '';
+}
+function mono() { return platform() === 'flint'; }
+
 // Archived WhatsApp chats are left out unless this is on.
 function archived() { return !!stored('settings', {}).archived; }
 
 // What to show for a photo: "text" for only who sent it, "describe" for what it shows, which needs a model that may
 // look at photos, on the computer, or "thumbnail" for a small picture.
-function photoMode() { return stored('settings', {}).photoMode || 'text'; }
+// A black and white watch can't show one that anybody would recognise.
+function photoMode() {
+  var mode = stored('settings', {}).photoMode || 'text';
+  return mode === 'thumbnail' && mono() ? 'text' : mode;
+}
 function describe() { return photoMode() === 'describe'; }
 
 // Remembers whether the computer lets its model look at photos, for the settings page to say so.
@@ -160,10 +170,7 @@ function fromBase64(text) {
 
 // The most room each watch has for one: see NOTE_PAD in src/c/ui.h.
 var ROOM = { basalt: [100, 76], emery: [144, 110], gabbro: [160, 120] };
-function room() {
-  var watch = Pebble.getActiveWatchInfo && Pebble.getActiveWatchInfo();
-  return ROOM[watch && watch.platform] || ROOM.basalt;
-}
+function room() { return ROOM[platform()] || ROOM.basalt; }
 
 // Fetches small pictures one after another. Each wanted one is [message ID, the number the watch knows it by].
 function thumbnails(seq, id, wanted) {
@@ -322,7 +329,7 @@ Pebble.addEventListener('configmessage', function (e) {
   var m = e.data || {};
   var s = settings();
   settingsUntil = Date.now() + 5 * 60000;
-  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look(), archived: archived(), photoMode: photoMode(), photos: stored('settings', {}).photos });
+  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look(), mono: mono(), archived: archived(), photoMode: photoMode(), photos: stored('settings', {}).photos });
   if (m.type === 'look') {
     save({ look: { dark: !!m.dark, accent: String(m.accent) } });
     sendLook();

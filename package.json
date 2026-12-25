@@ -21,7 +21,8 @@
     "targetPlatforms": [
       "basalt",
       "emery",
-      "gabbro"
+      "gabbro",
+      "flint"
     ],
     "watchapp": {
       "watchface": false

@@ -2,10 +2,10 @@
 #include <pebble.h>
 
 // Everything that depends on the shape and size of the screen.
-//   ROUND: Round 2, 260 x 260.   Otherwise SMALL: Time, 144 x 168.   Else: Time 2, 200 x 228.
+//   ROUND: Round 2, 260 x 260.   Otherwise SMALL: Time and Pebble 2 Duo, 144 x 168.   Else: Time 2, 200 x 228.
 #if defined(PBL_ROUND)
 #define FIT(round, large, small) (round)
-#elif defined(PBL_PLATFORM_BASALT)
+#elif PBL_DISPLAY_WIDTH < 200
 #define FIT(round, large, small) (small)
 #else
 #define FIT(round, large, small) (large)

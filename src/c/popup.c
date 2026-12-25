@@ -132,10 +132,10 @@ static void draw_content(Layer *layer, GContext *ctx) {
   int height = fx_mix(screen, BANNER, s_open), now = fx_clock();
   draw_flood(ctx, b.size.w, height, fx_mix(44, 0, s_open), color);
   if (s_error[0] && !loaded) {
-    graphics_context_set_fill_color(ctx, ERROR_RED);
+    graphics_context_set_fill_color(ctx, g_look.bad);
     graphics_fill_circle(ctx, GPoint(b.size.w / 2, screen / 2), fx_mix(0, screen * 3 / 4, s_error_in));
     if (s_error_in < 500) return;
-    graphics_context_set_text_color(ctx, GColorWhite);
+    graphics_context_set_text_color(ctx, g_look.on_bad);
     graphics_draw_text(ctx, s_error, body_font(), GRect(EDGE, screen * 3 / 10, b.size.w - 2 * EDGE, screen / 2), GTextOverflowModeWordWrap,
                        GTextAlignmentCenter, NULL);
     return;

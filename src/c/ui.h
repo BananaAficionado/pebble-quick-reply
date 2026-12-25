@@ -7,6 +7,7 @@
 typedef struct {
   GColor back, fore, dim, bubble;
   GColor accent, on_accent, accent_text;
+  GColor good, on_good, bad, on_bad;  // For what worked and what didn't.
 } Look;
 extern Look g_look;
 void look_init(void);
@@ -14,7 +15,8 @@ void look_set(const char *dark, const char *accent);
 GColor legible_on(GColor color);
 int brightness(GColor color);
 #define ACCENT g_look.accent
-#define ERROR_RED GColorDarkCandyAppleRed
+// Without colours, everything is solid black or white, and what isn't one's own is outlined.
+#define MONO PBL_IF_COLOR_ELSE(false, true)
 
 // The conversation being read or answered.
 typedef struct {

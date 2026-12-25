@@ -159,7 +159,7 @@ In the Pebble app, open Quick Reply's settings and choose under **Photos** what 
 | | Shows | Who sees the photo |
 |---|---|---|
 | **Text only**, until you choose | Sam sent a photo | Nobody |
-| **Thumbnail** | The same, with a small picture below it | Only your own computer, phone and watch |
+| **Thumbnail** | The same, with a small picture below it. Not on the Pebble 2 Duo, as photos aren't recognisable in black and white at that size | Only your own computer, phone and watch |
 | **Description** | Sam sent a photo: a dog on a beach | The model you use, so a company if it's theirs |
 
 A **thumbnail** comes a moment after the words, for the last 3 photos in a chat you open. It's good enough to recognise somebody, not

@@ -94,8 +94,12 @@ static void draw_content(Layer *layer, GContext *ctx) {
     }
     if (s_note[i].size.h) draw_note(ctx, s_note[i], s_messages.cell[i][4], thumbs_get(s_messages.cell[i][5]), is_me(i) ? ACCENT : g_look.bubble, GTextAlignmentLeft);
     if (!b.size.h) continue;
-    graphics_context_set_fill_color(ctx, is_me(i) ? ACCENT : g_look.bubble);
+    graphics_context_set_fill_color(ctx, is_me(i) || MONO ? ACCENT : g_look.bubble);
     graphics_fill_rect(ctx, b, 12, GCornersAll);
+    if (MONO && !is_me(i)) {
+      graphics_context_set_fill_color(ctx, g_look.back);
+      graphics_fill_rect(ctx, grect_inset(b, GEdgeInsets(2)), 10, GCornersAll);
+    }
     graphics_context_set_text_color(ctx, is_me(i) ? g_look.on_accent : g_look.fore);
     graphics_draw_text(ctx, s_messages.cell[i][2], text_font(),
                        GRect(b.origin.x + PAD_X, b.origin.y, b.size.w - 2 * PAD_X + 2, b.size.h),
@@ -114,7 +118,7 @@ static void draw_top(Layer *layer, GContext *ctx) {
   graphics_context_set_text_color(ctx, g_look.dim);
   graphics_draw_text(ctx, service_name(g_chat.service), label_font(), GRect(0, FIT(37, 27, 21), b.size.w, 22),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-  graphics_context_set_stroke_color(ctx, g_look.bubble);
+  graphics_context_set_stroke_color(ctx, MONO ? g_look.fore : g_look.bubble);
   graphics_draw_line(ctx, GPoint(0, b.size.h - 1), GPoint(b.size.w, b.size.h - 1));
 }
 
@@ -168,8 +172,8 @@ void chat_window_messages(const char *data, const char *error) {
   if (!error) table_parse(&s_messages, data);
   bool empty = error || !s_messages.count;
   wait_layer_show(s_wait, false);
-  window_set_background_color(s_window, error ? ERROR_RED : g_look.back);
-  text_layer_set_text_color(s_status, error ? GColorWhite : g_look.fore);
+  window_set_background_color(s_window, error ? g_look.bad : g_look.back);
+  text_layer_set_text_color(s_status, error ? g_look.on_bad : g_look.fore);
   text_layer_set_text(s_status, error ? error : "No messages");
   layer_set_hidden(text_layer_get_layer(s_status), !empty);
   layer_set_hidden(s_hint, empty || !g_chat.can_reply);

@@ -11,7 +11,7 @@ Quick Reply runs in your Mac's menu bar and passes messages between your account
 You need:
 
 - a Mac with **macOS 12 or later**
-- an iPhone with the **Pebble app**, and a Pebble Time, Time 2 or Round 2
+- an iPhone with the **Pebble app**, and a Pebble Time, Time 2, Round 2 or 2 Duo
 - for iMessage, [BlueBubbles](imessage.md) on this Mac or another one
 
 ## 1. Install the app

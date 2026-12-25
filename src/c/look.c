@@ -9,14 +9,19 @@ Look g_look;
 int brightness(GColor c) { return 2 * c.r + 3 * c.g + c.b; }
 
 static void work_out(bool dark, GColor accent) {
-  g_look.accent = accent;
   g_look.back = dark ? GColorBlack : GColorWhite;
   g_look.fore = dark ? GColorWhite : GColorBlack;
   g_look.dim = dark ? GColorLightGray : GColorDarkGray;
   g_look.bubble = dark ? GColorDarkGray : GColorLightGray;
+  if (MONO) accent = g_look.fore;
+  g_look.accent = accent;
   g_look.on_accent = legible_on(accent);
   bool readable = dark ? brightness(accent) >= 7 : brightness(accent) <= 9;
   g_look.accent_text = readable ? accent : g_look.fore;
+  g_look.good = MONO ? g_look.on_accent : GColorIslamicGreen;
+  g_look.on_good = MONO ? accent : GColorWhite;
+  g_look.bad = MONO ? accent : GColorDarkCandyAppleRed;
+  g_look.on_bad = MONO ? g_look.on_accent : GColorWhite;
 }
 
 GColor legible_on(GColor color) { return brightness(color) > 9 ? GColorBlack : GColorWhite; }

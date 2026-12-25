@@ -4,7 +4,7 @@
 
 # Quick Reply for Pebble
 
-**Answer iPhone messages from a Pebble Time, Time 2 or Round 2.**
+**Answer iPhone messages from a Pebble Time, Time 2, Round 2 or 2 Duo.**
 
 [Get started](#get-started) · [Watch app](https://apps.repebble.com/3160ae8272a64c4c95c9cb3c) · [Downloads](https://github.com/BananaAficionado/pebble-quick-reply/releases/latest) · [Help](https://github.com/BananaAficionado/pebble-quick-reply/issues)
 
@@ -46,7 +46,7 @@ Then, for all of them:
   ChatGPT, Gemini, Cloudflare and others, with a second model for when the first one fails. It's optional.
 - **Takes dictation**, using the watch's own.
 - **Shows photos** as a small picture, or as a description from an AI model that can look at them. Both are off until you choose one.
-  [More](docs/models.md#photos)
+  The black and white Pebble 2 Duo has descriptions only. [More](docs/models.md#photos)
 - **Keeps messages private.** Everything between phone and computer is encrypted. Messages aren't stored, except that WhatsApp and
   Messenger, if you add them, keep the last 7 days. If you choose a cloud model, messages you open are sent to that company, and
   photos only if you turn that on.
@@ -79,6 +79,7 @@ An early version. It works with the demo conversations it starts with.
 | iMessage | Connects to a real account; replying is still being tested. Needs an always-on Mac with [BlueBubbles](docs/imessage.md) |
 | Gmail | Built, not yet tried with a real account |
 | WhatsApp, Messenger | Server only. Both connect to a real account; replying is still being tested. Against Meta's terms: read [the risks](docs/server.md#whatsapp-and-messenger) |
+| Pebble 2 Duo | New. Tried in the emulator, not yet on a real watch |
 | Mac app | New. Tried on a Mac with Apple Silicon |
 | Windows and Linux apps | New. Built and tested automatically, but not yet used on real computers |
 | Cloud AI models | New. Built from each provider's documentation, not yet tried with paid accounts |

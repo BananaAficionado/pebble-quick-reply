@@ -70,8 +70,10 @@
   <p class="dim">What the watch shows when somebody sends one.</p>
   <label><input name="photo" type="radio" value="text" disabled> Text only</label>
   <p class="dim">“Sam sent a photo”.</p>
+  <div class="coloured">
   <label><input name="photo" type="radio" value="thumbnail" disabled> Thumbnail</label>
   <p class="dim">The same, with a small picture. Good enough to recognise somebody, not to read a screenshot. It comes from your own computer, and no AI sees it.</p>
+  </div>
   <label><input name="photo" type="radio" value="describe" disabled> Description</label>
   <p class="dim">Such as “Sam sent a photo: a dog on a beach”. The AI model you chose on your computer looks at the photo, and at the last 3 in a chat you open. If that’s a company’s model, those photos go to that company.</p>
   <p id="photos" class="dim"></p>
@@ -80,8 +82,10 @@
   <h2>Look</h2>
   <p class="dim">Apps can’t read these from the watch yet, so choose what matches yours.</p>
   <label><input id="dark" type="checkbox" disabled> Dark mode</label>
+  <div class="coloured">
   <div id="accents" role="radiogroup" aria-label="Accent colour"></div>
   <p class="dim">WhatsApp, Messenger and iMessage keep their own colours.</p>
+  </div>
 </section>
 <section>
   <h2>Open it when a message arrives</h2>
@@ -202,6 +206,8 @@
       $('setup').hidden = !!s.paired;
       $('save').disabled = false;
       $('test').disabled = !s.url;
+      // A black and white watch has no use for these.
+      [].forEach.call(document.getElementsByClassName('coloured'), function (part) { part.hidden = !!s.mono; });
       $('archived').checked = !!s.archived;
       $('archived').disabled = false;
       modes.forEach(function (r) { r.checked = r.value === s.photoMode; r.disabled = false; });

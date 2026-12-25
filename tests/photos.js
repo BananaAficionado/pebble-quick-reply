@@ -79,5 +79,14 @@ assert.deepStrictEqual(asked, [['messages', false], ['thumbnail', undefined]], '
 assert.deepStrictEqual([thumb().length, thumb()[0].IMAGE, thumb()[0].DATA], [1, PNG, chat[0][1][5]], 'should carry the number of its message');
 popup = ask('newest');
 assert.deepStrictEqual([popup.length, thumb().length, thumb()[0].IMAGE, thumb()[0].DATA], [1, 1, PNG, popup[0][1][8]]);
+
+Pebble.getActiveWatchInfo = function () { return { platform: 'flint' }; };
+start();
+loaded = page({ type: 'load' });
+assert.deepStrictEqual([loaded.mono, loaded.photoMode], [true, 'text'], 'should not offer pictures in black and white');
+ask('messages', 'demo-1');
+assert.deepStrictEqual([asked, thumb().length], [[['messages', false]], 0], 'should neither fetch one nor ask the model instead');
+Pebble.getActiveWatchInfo = function () { return { platform: 'emery' }; };
+assert.deepStrictEqual([page({ type: 'load' }).mono, page({ type: 'load' }).photoMode], [false, 'thumbnail'], 'should keep the choice for a colour watch');
 console.log('Photos are described or sent as pictures only when chosen.');
 process.exit();
