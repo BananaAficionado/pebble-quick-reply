@@ -33,6 +33,9 @@ function look() {
 // How chats show which app they're in, as the STYLE_ bits in src/c/ui.h.
 var STYLES = { group: 1, name: 2, icon: 4, colour: 8 };
 function style() { return stored('settings', {}).style || { name: true }; }
+// The order somebody put the apps' groups in, or none for the newest message first.
+var APPS = ['imessage', 'whatsapp', 'messenger', 'gmail'];
+function order() { return stored('settings', {}).order || []; }
 function styleBits() {
   var bits = 0;
   for (var k in STYLES) if (style()[k]) bits |= STYLES[k];
@@ -63,7 +66,7 @@ function heard(r) {
 }
 
 function sendLook() {
-  send({ CMD: 'look', SEQ: 0, ID: '', DATA: pack([[look().dark ? '1' : '0', String(parseInt(look().accent, 16) || 0), String(styleBits())]]) });
+  send({ CMD: 'look', SEQ: 0, ID: '', DATA: pack([[look().dark ? '1' : '0', String(parseInt(look().accent, 16) || 0), String(styleBits())].concat(order())]) });
 }
 
 // Tells one opening of the app from the next, so a test message goes when the app closes.
@@ -338,7 +341,7 @@ Pebble.addEventListener('configmessage', function (e) {
   var m = e.data || {};
   var s = settings();
   settingsUntil = Date.now() + 5 * 60000;
-  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look(), style: style(), mono: mono(), archived: archived(), photoMode: photoMode(), photos: stored('settings', {}).photos });
+  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look(), style: style(), order: order(), mono: mono(), archived: archived(), photoMode: photoMode(), photos: stored('settings', {}).photos });
   if (m.type === 'look') {
     save({ look: { dark: !!m.dark, accent: String(m.accent) } });
     sendLook();
@@ -348,6 +351,13 @@ Pebble.addEventListener('configmessage', function (e) {
     var chosen = {};
     for (var k in STYLES) chosen[k] = !!(m.style || {})[k];
     save({ style: chosen });
+    sendLook();
+    return e.respond({});
+  }
+  if (m.type === 'order') {
+    // Each app once, and none that the watch doesn't know.
+    var wanted = (m.order || []).filter(function (app, i, all) { return APPS.indexOf(app) >= 0 && all.indexOf(app) === i; });
+    save({ order: wanted });
     sendLook();
     return e.respond({});
   }

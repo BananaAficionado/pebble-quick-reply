@@ -25,6 +25,9 @@
   #accents button { width: 44px; height: 44px; margin: 0; padding: 0; border: 1px solid var(--edge); border-radius: 50%; }
   #accents button[aria-checked=true] { outline: 3px solid var(--text); outline-offset: 2px; }
   .phone svg { display: block; width: 100%; max-width: 393px; margin: 0 auto 12px; }
+  #order { margin: 0 0 16px; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  #order li { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 0; font-weight: 600; border-bottom: 1px solid var(--line); } #order span { flex: 1; }
+  #order button { width: 44px; height: 44px; margin: 0; padding: 0; color: var(--text); background: none; border: 1px solid var(--edge); }
   .good { color: var(--good); } .bad { color: var(--bad); }
 </style>
 <header>
@@ -62,7 +65,13 @@
 <section>
   <h2>Messaging apps</h2>
   <label><input name="style" type="checkbox" value="group" disabled> Group chats by app</label>
-  <p class="dim">Puts each app’s chats under its own heading. The app with the newest message comes first.</p>
+  <p class="dim">Puts each app’s chats under its own heading.</p>
+  <div id="groups" hidden>
+  <h3>Order of the apps</h3>
+  <label><input name="sort" type="radio" value="newest"> Newest message first</label>
+  <label><input name="sort" type="radio" value="own"> My own order</label>
+  <ol id="order" aria-label="Order of the apps"></ol>
+  </div>
   <h3>Show which app a chat is in</h3>
   <p class="dim">Choose any of these.</p>
   <label><input name="style" type="checkbox" value="name" disabled> Name</label>
@@ -210,8 +219,45 @@
       var chosen = {};
       styles.forEach(function (b) { chosen[b.value] = b.checked; });
       Pebble.sendMessage('pkjs', { type: 'style', style: chosen });
+      showOrder();
     };
   });
+  var apps = { imessage: 'iMessage', whatsapp: 'WhatsApp', messenger: 'Messenger', gmail: 'Gmail' };
+  var order = Object.keys(apps);
+  var sorts = [].slice.call(document.getElementsByName('sort'));
+  var showOrder = function () {
+    $('groups').hidden = !styles[0].checked;
+    $('order').hidden = !sorts[1].checked;
+  };
+  var sendOrder = function () { Pebble.sendMessage('pkjs', { type: 'order', order: sorts[1].checked ? order : [] }); };
+  var move = function (app, by) {
+    var at = order.indexOf(app);
+    order.splice(at, 1);
+    order.splice(at + by, 0, app);
+    listOrder();
+    sendOrder();
+    // Stays on the app that moved, on the other button if it can go no further.
+    var buttons = $('order').children[at + by].getElementsByTagName('button'), pressed = buttons[by < 0 ? 0 : 1];
+    (pressed.disabled ? buttons[by < 0 ? 1 : 0] : pressed).focus();
+  };
+  var listOrder = function () {
+    $('order').textContent = '';
+    order.forEach(function (app, i) {
+      var row = document.createElement('li'), name = document.createElement('span');
+      name.textContent = apps[app];
+      row.appendChild(name);
+      [[-1, '↑', 'up'], [1, '↓', 'down']].forEach(function (way) {
+        var b = document.createElement('button');
+        b.textContent = way[1];
+        b.setAttribute('aria-label', 'Move ' + apps[app] + ' ' + way[2]);
+        b.disabled = !order[i + way[0]];
+        b.onclick = function () { move(app, way[0]); };
+        row.appendChild(b);
+      });
+      $('order').appendChild(row);
+    });
+  };
+  sorts.forEach(function (r) { r.onchange = function () { showOrder(); sendOrder(); }; });
   var photos;  // Whether the computer lets its model look at them. Unknown until it has been asked.
   var modes = [].slice.call(document.getElementsByName('photo'));
   var picked = function () { return modes.filter(function (r) { return r.checked; }).map(function (r) { return r.value; })[0]; };
@@ -232,6 +278,11 @@
       $('archived').disabled = false;
       modes.forEach(function (r) { r.checked = r.value === s.photoMode; r.disabled = false; });
       styles.forEach(function (b) { b.checked = !!(s.style || {})[b.value]; b.disabled = false; });
+      var own = (s.order || []).filter(function (app) { return apps[app]; });
+      order = own.concat(order.filter(function (app) { return own.indexOf(app) < 0; }));
+      sorts[own.length ? 1 : 0].checked = true;
+      listOrder();
+      showOrder();
       photos = s.photos;
       sayPhotos();
       if (s.look) {

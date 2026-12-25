@@ -33,4 +33,12 @@ start();
 assert.strictEqual(look()[2], '13', 'should be remembered');
 page({ type: 'style', style: {} });
 assert.strictEqual(look()[2], '0', 'should be able to turn everything off');
+
+assert.strictEqual(look().length, 3, 'should leave the order to the newest message at first');
+page({ type: 'order', order: ['gmail', 'whatsapp', 'gmail', 'other', 'imessage', 'messenger'] });
+assert.deepStrictEqual(look().slice(3), ['gmail', 'whatsapp', 'imessage', 'messenger'], 'should send each known app once, in order');
+start();
+assert.deepStrictEqual(page({ type: 'load' }).order, ['gmail', 'whatsapp', 'imessage', 'messenger'], 'should be remembered');
+page({ type: 'order', order: [] });
+assert.strictEqual(look().length, 3, 'should be able to go back');
 console.log('Chats show their app the way that was chosen.');

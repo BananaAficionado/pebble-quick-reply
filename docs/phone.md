@@ -89,6 +89,6 @@ Contains** to a single space, choose **Run Immediately** and turn **Notify When 
 
 - [Choose an AI model](models.md) to have replies suggested.
 - Write your own quick replies, and connect a calendar, under **Suggestions**.
-- Group chats by messaging app, or show each app by its name, icon or colour, under **Messaging apps** in the same settings.
+- Group chats by messaging app, in the order you like, or show each app by its name, icon or colour, under **Messaging apps** in the same settings.
 - Match the watch's dark mode and colour (dark mode only on the Pebble 2 Duo) in Quick Reply's settings in the Pebble app. Apps can't read those from the watch yet.
 - Archived WhatsApp chats are left out. To see them on the watch, turn on **Show archived chats** under **Connected apps** in the same place.

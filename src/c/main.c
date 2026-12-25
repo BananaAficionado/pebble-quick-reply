@@ -16,6 +16,7 @@ static AppTimer *s_ready_timer;
 static bool s_open_newest;
 // The list in order, and where each section of it starts. Without groups there is one section.
 static uint8_t s_order[MAX_ROWS], s_start[MAX_ROWS + 1], s_sections;
+static char s_apps[4][12];  // The order somebody chose for the groups, or empty.
 bool g_popup;
 
 static void show_status(const char *text, bool failed) {
@@ -35,20 +36,23 @@ static void show_waiting(void) {
 
 static bool grouped(void) { return g_look.style & STYLE_GROUP; }
 
-// Puts each app's chats together. They come newest first, so the app with the newest message leads.
-static void arrange(void) {
-  int placed = 0;
-  s_sections = 0;
-  for (int i = 0; i < s_threads.count; i++) {
-    bool done = false;
-    for (int k = 0; k < placed; k++) done = done || s_order[k] == i;
-    if (done) continue;
-    s_start[s_sections++] = placed;
-    for (int j = i; j < s_threads.count; j++) {
-      if (!grouped() || !strcmp(s_threads.cell[j][1], s_threads.cell[i][1])) s_order[placed++] = j;
-    }
+// Adds a section with all of an app's chats, or with every chat if there are no groups.
+static void place(const char *service) {
+  int placed = s_start[s_sections];
+  for (int i = 0; i < s_sections; i++) {
+    if (!grouped() || !strcmp(s_threads.cell[s_order[s_start[i]]][1], service)) return;
   }
-  s_start[s_sections] = placed;
+  for (int i = 0; i < s_threads.count; i++) {
+    if (!grouped() || !strcmp(s_threads.cell[i][1], service)) s_order[placed++] = i;
+  }
+  if (placed > s_start[s_sections]) s_start[++s_sections] = placed;
+}
+
+// First the apps somebody put in order. Chats come newest first, so of the others the one with the newest message leads.
+static void arrange(void) {
+  s_sections = 0;
+  for (unsigned i = 0; grouped() && i < ARRAY_LENGTH(s_apps); i++) place(s_apps[i]);
+  for (int i = 0; i < s_threads.count; i++) place(s_threads.cell[i][1]);
 }
 
 // One more section than there are groups: refresh.
@@ -184,6 +188,7 @@ static void on_message(const char *cmd, uint32_t seq, const char *id, const char
     static Table look;
     table_parse(&look, data);
     if (look.count) look_set(look.cell[0][0], look.cell[0][1], look.cell[0][2]);
+    for (unsigned i = 0; i < ARRAY_LENGTH(s_apps); i++) snprintf(s_apps[i], sizeof(s_apps[i]), "%s", look.count ? look.cell[0][3 + i] : "");
     table_free(&look);
     apply_look();
     if (s_menu) list_changed();
