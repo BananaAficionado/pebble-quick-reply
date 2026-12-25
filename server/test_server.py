@@ -2,6 +2,7 @@ import base64
 import contextlib
 import email.policy
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -1679,7 +1680,7 @@ class Updating(unittest.TestCase):
                 state = self.ask(port, "state", cookie=cookie)[0]
                 if wanted(state):
                     return state, cookie
-            except OSError:
+            except (OSError, http.client.HTTPException):  # It may restart halfway through an answer.
                 pass
             time.sleep(0.2)
         self.fail("Gave up waiting. " + self.log.read_text())
