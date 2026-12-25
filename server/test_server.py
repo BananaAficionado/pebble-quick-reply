@@ -1632,7 +1632,7 @@ class Slacks(unittest.TestCase):
         class Model(Seer):
             asked = ()
 
-            def __call__(self, name, messages, why=None, count=True):
+            def __call__(self, name, messages, why=None, count=True, begun=None):
                 self.asked += tuple(m.text for m in messages)
                 return ["Yes"]
             ahead = __call__
