@@ -5,6 +5,7 @@ and it never shows a message.
 """
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import ipaddress
@@ -22,9 +23,9 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from . import cloud, context
+from . import cloud, context, slack
 from .chats import BRIDGES, added, finish, waiting
-from .host import DEFAULT_CANNED, addresses, connectors, fallback, listed, suggester
+from .host import ASK_FIRST, DEFAULT_CANNED, addresses, connectors, fallback, listed, may_suggest, suggester
 from .discord import Discord
 from .fallback import PATIENCE
 from .matrix import CONNECTING, MISSING, Bridge, Refused
@@ -33,7 +34,7 @@ from .suggest import can_see
 
 FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.css": ("app.css", "text/css; charset=utf-8"),
          "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml"), "/shortcut.svg": ("shortcut.svg", "image/svg+xml"),
-         "/watch.png": ("watch.png", "image/png")}
+         "/watch.png": ("watch.png", "image/png"), "/slack-manifest.json": ("slack-manifest.json", "application/json")}
 SESSION_SECONDS = 12 * 3600
 TRIES, LOCKED_SECONDS = 5, 30
 
@@ -191,12 +192,16 @@ class Page:
                               "on": name in running, "ok": name in running and name not in offline,
                               "error": errors.get(name, "")}
         accounts["imessage"]["filtered"] = env.get("QR_FILTERED") == "1"
+        accounts["slack"] = {"saved": bool(env.get("SLACK_APP_TOKEN") and env.get("SLACK_USER_TOKEN")), "on": "slack" in running,
+                             "ok": "slack" in running and "slack" not in offline, "error": errors.get("slack", ""),
+                             "connecting": errors.get("slack") == CONNECTING}
         for name in CHATS:
             ready = name in added(env)
             accounts[name] = {"ready": ready, "waits": ready and waiting(self._chats(), name), "on": name in running,
                               "ok": name in running and name not in offline, "error": errors.get(name, ""),
                               "connecting": errors.get(name) == CONNECTING}
-        accounts["telegram"]["suggest"] = env.get("QR_TELEGRAM_AI") == "1"
+        for name in ASK_FIRST:
+            accounts[name]["suggest"] = may_suggest(env, name)
         return {
             "version": host.updates.version, "updates": host.updates.state(), "desktop": bool(host.desktop), "found": addresses(), "uptime": int(time.time() - host.started),
             "address": env.get("QR_ADDRESS", ""), "timezone": env.get("QR_TIMEZONE", ""),
@@ -304,9 +309,9 @@ class Page:
         return dict(self.state(), message="Saved. Now sign in.")
 
     def chat_suggestions(self, name="", on=False, **_):
-        if name != "telegram":
+        if name not in ASK_FIRST:
             raise Wrong("There's no such choice.")
-        return self._apply({"QR_TELEGRAM_AI": "1" if on else "0"}, "Turned suggestions for Telegram %s" % ("on" if on else "off"))
+        return self._apply({"QR_%s_AI" % name.upper(): "1" if on else "0"}, "Turned suggestions for %s %s" % (ASK_FIRST[name], "on" if on else "off"))
 
     def servers(self, server="", on=False, **_):
         """Discord's servers. `server` turns one on or off."""
@@ -314,6 +319,31 @@ class Page:
             self._bridge("discord", lambda b: b.use(str(server), bool(on)))
             self._host.note("%s a Discord server" % ("Added" if on else "Removed"))
         return {"servers": self._bridge("discord", lambda b: b.servers())}
+
+    def save_slack(self, app="", user="", **_):
+        """Two tokens: one to listen with, and one to read and answer as the person. An empty one stays as it was."""
+        env, app, user = self._env(), app.strip(), user.strip()
+        app, user = app or env.get("SLACK_APP_TOKEN", ""), user or env.get("SLACK_USER_TOKEN", "")
+        if app.startswith("xoxp-") and user.startswith("xapp-"):
+            raise Wrong("Those two are the wrong way round.")
+        if not re.fullmatch(r"xoxp-[A-Za-z0-9-]+", user):
+            raise Wrong("The User OAuth Token starts with xoxp-. It's under Install App, once the app is installed.")
+        if not re.fullmatch(r"xapp-[A-Za-z0-9-]+", app):
+            raise Wrong("The App-Level Token starts with xapp-. It's under Basic Information, once you've made one.")
+        try:
+            slack.enter(app, user)
+        except (Offline, Uncertain) as e:
+            raise Wrong("Not saved. %s." % e) from None
+        state = self._apply({"SLACK_APP_TOKEN": app, "SLACK_USER_TOKEN": user, "QR_DEMO": "0"}, "Connected Slack")
+        return dict(state, message="Connected. New messages will appear as they arrive.")
+
+    def remove_slack(self, **_):
+        """Forgets everything about it here, and the choice about suggestions too, as the next one may be another workspace."""
+        state = self._apply({"SLACK_APP_TOKEN": "", "SLACK_USER_TOKEN": "", "QR_SLACK_AI": "0"}, "Removed Slack")
+        if self._settings.folder:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(slack.kept(self._settings.folder))
+        return state
 
     def _bridge(self, name, run):
         """Has a bridge do something, putting what goes wrong in words."""
@@ -381,7 +411,9 @@ class Page:
             if name not in CHATS:
                 raise
             told = "Turned off here, but it may still be signed in. Remove it in %s's own settings." % CHATS[name]
-        return dict(self._apply({"QR_" + name.upper(): "0"}, "Removed %s" % CHATS[name]), message=told)
+        # The choice about suggestions goes too, as the next one may be another account.
+        forget = {"QR_%s_AI" % name.upper(): "0"} if name in ASK_FIRST else {}
+        return dict(self._apply({"QR_" + name.upper(): "0", **forget}, "Removed %s" % CHATS[name]), message=told)
 
     def demo(self, on=False, **_):
         return self._apply({"QR_DEMO": "1" if on else "0"}, "Turned the demo %s" % ("on" if on else "off"))

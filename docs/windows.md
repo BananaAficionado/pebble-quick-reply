@@ -16,7 +16,7 @@ You need:
 
 - a PC with **Windows 10 or 11**
 - an iPhone with the **Pebble app**, and a Pebble Time, Time 2, Round 2 or 2 Duo
-- for iMessage, a **Mac that stays on**, with [BlueBubbles](imessage.md). Gmail needs no Mac
+- for iMessage, a **Mac that stays on**, with [BlueBubbles](imessage.md). Gmail and [Slack](slack.md) need no Mac
 
 ## 1. Install the app
 

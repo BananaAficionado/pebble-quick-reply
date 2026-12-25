@@ -21,10 +21,16 @@ from .updates import Updates
 
 PLACE_LASTS = 3 * 86400  # Better no weather than last week's city.
 DEFAULT_CANNED = "Sure thing!|I'll have to have a look|Yes|No|OK, thanks!|On my way|Can't talk now, I'll reply later|Call you soon"
+ASK_FIRST = {"slack": "Slack", "telegram": "Telegram"}  # No model sees these until you say so on the page.
 
 
 def listed(text, separator=","):
     return [part.strip() for part in (text or "").split(separator) if part.strip()]
+
+
+def may_suggest(env, name):
+    """Whether a model may see what's in a service. Some are left out until that's chosen."""
+    return name not in ASK_FIRST or env.get("QR_%s_AI" % name.upper()) == "1"
 
 
 def connectors(env, folder=None):
@@ -38,16 +44,19 @@ def connectors(env, folder=None):
     if env.get("BLUEBUBBLES_URL") and env.get("BLUEBUBBLES_PASSWORD"):
         from .imessage import IMessage
         out.append(IMessage(env["BLUEBUBBLES_URL"], env["BLUEBUBBLES_PASSWORD"], env.get("QR_FILTERED") == "1"))
+    if env.get("SLACK_APP_TOKEN") and env.get("SLACK_USER_TOKEN"):
+        from . import slack
+        out.append(slack.Slack(env["SLACK_APP_TOKEN"], env["SLACK_USER_TOKEN"], slack.kept(folder), may_suggest(env, "slack")))
     for name in added(env):
         if env.get("QR_MATRIX_URL") and env.get("QR_" + name.upper()) == "1":
             from .matrix import Archive, Chats, Sizes
             kept = os.path.join(folder, "chats", name, name + ".db") if folder else None
             # Where the photos are, to delete those that disappear.
-            more = {"files": os.path.join(folder, "chats", "matrix", "media") if folder else None}
+            more = {"files": os.path.join(folder, "chats", "matrix", "media") if folder else None, "suggest": may_suggest(env, name)}
             if kept and name == "whatsapp":
                 more["archive"] = Archive(kept)
-            elif name == "telegram":
-                more.update(sizes=Sizes(kept) if kept else None, suggest=env.get("QR_TELEGRAM_AI") == "1")
+            elif kept and name == "telegram":
+                more["sizes"] = Sizes(kept)
             elif name == "discord":
                 from .discord import Discord, News
                 more.update(bridge=Discord(name, env["QR_BRIDGE_SECRET"]), news=News(kept) if kept else None)
@@ -125,8 +134,9 @@ class Host:
         """Puts the settings into effect. Raises ValueError, changing nothing, if they can't be."""
         env = self.settings.all()
         channel = Channel(env.get("QR_KEY", "").strip().lower())
-        service = Service(connectors(env, self.settings.folder) + [self.trial], suggester(env, self.phone_place, self.stats, self.note), listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"),
-                          int(env.get("QR_POLL_SECONDS") or 60))
+        # The connectors come last: one that keeps a connection open must not be left behind if the rest can't be used.
+        model, canned, pause = suggester(env, self.phone_place, self.stats, self.note), listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"), int(env.get("QR_POLL_SECONDS") or 60)
+        service = Service(connectors(env, self.settings.folder) + [self.trial], model, canned, pause)
         with self._lock:
             old, self.service, self.channel = self.service, service, channel
             self._models_at = 0

@@ -17,7 +17,7 @@ HOW TO SET IT UP
 4. Make the iPhone shortcut that opens the app when a message arrives. The settings page shows how.
 
 WORKS WITH
-iMessage, Gmail, WhatsApp, Messenger, Telegram, Signal, Instagram and Discord. This is an early version, and replying is still being tested on each. All but iMessage and Gmail need the server version, and your account with them could be locked or banned: WhatsApp, Messenger, Instagram and Discord don't allow unofficial apps. Read the guide first.
+iMessage, Gmail, Slack, WhatsApp, Messenger, Telegram, Signal, Instagram and Discord. This is an early version, and replying is still being tested on each. Slack, Telegram, Signal, Instagram and Discord are new and not yet tried with a real account. All but iMessage, Gmail and Slack need the server version, and your account with them could be locked or banned: WhatsApp, Messenger, Instagram and Discord don't allow unofficial apps. Read the guide first.
 
 PRIVATE
 Everything between phone and computer is encrypted. Your messages aren't stored; the optional chat services, such as WhatsApp, keep them for 7 days.
@@ -26,4 +26,4 @@ SUGGESTED REPLIES are optional. They come from an AI model on your own computer,
 
 ON ANDROID you don't need this. The Pebble app can already reply there.
 
-Open source, MIT licence. Not made or endorsed by Pebble, Apple or Meta.
+Open source, MIT licence. Not made or endorsed by Pebble, Apple, Meta or Slack.

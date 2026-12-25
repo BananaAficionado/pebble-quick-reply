@@ -36,12 +36,13 @@ from PIL import Image
 from quickreply.__main__ import Server, handler, run, begin
 from quickreply.demo import Demo
 from quickreply.discord import Discord, News
-from quickreply import admin, chats, cloud, desktop, fallback, guard, pair, pictures, suggest, thumbs, updates
+from quickreply import admin, chats, cloud, desktop, fallback, guard, pair, pictures, slack, suggest, thumbs, updates
 from quickreply.matrix import Archive, Bridge, Chats, Matrix, Refused, Room, Sizes
 from quickreply.fallback import Fallback
 from quickreply.gmail import Gmail, body_text
-from quickreply.host import Host, suggester
+from quickreply.host import Host, connectors, suggester
 from quickreply.settings import Settings
+from quickreply.slack import Slack, Workspace
 from quickreply.imessage import IMessage
 from quickreply.model import Message, Offline, Thread, Uncertain, told
 from quickreply.secure import Channel, _derive
@@ -1234,6 +1235,497 @@ class DiscordBridge(unittest.TestCase):
             db.close()
 
 
+def until(true, seconds=8):
+    """Waits for something that another thread brings about, and gives it."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        got = true()
+        if got:
+            return got
+        time.sleep(0.01)
+    raise AssertionError("gave up waiting")
+
+
+class FakeSlack:
+    """Slack's API and the connection it sends events down, with a made-up workspace."""
+
+    ME, SAM, PRIYA, BOT = "U0ME", "U0SAM", "U0PRIYA", "U0BOT"
+
+    def __init__(self, test):
+        self.people = {self.ME: "Alex Doe", self.SAM: "Sam Lee", self.PRIYA: "Priya Rao", self.BOT: "Build Robot"}
+        self.places = {"D1": {"is_im": True, "user": self.SAM}, "G1": {"is_mpim": True, "name": "mpdm-a"}, "D2": {"is_im": True, "user": self.BOT},
+                       "C1": {"name": "general"}, "C2": {"name": "random"}}
+        self.log = []  # Every message there is, for when old ones are asked for.
+        self.answers = {}  # What a method answers in place of the usual: a body, (status, headers, body) or "hang up".
+        self.scopes = ",".join(json.loads(Path(slack.__file__).with_name("static").joinpath("slack-manifest.json").read_text())["oauth_config"]["scopes"]["user"])
+        self.asked, self.acked, self.links, self.opened = [], [], [], 0
+        self.count, self.start = 0, int(time.time()) - 300
+        outer = self
+
+        class Fake(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                fields = dict(urllib.parse.parse_qsl(self.rfile.read(int(self.headers["Content-Length"])).decode()))
+                method = self.path.removeprefix("/api/")
+                outer.asked.append((method, fields, self.headers["Authorization"]))
+                answer = outer.answers.get(method) or outer.usual(method, fields)
+                if answer == "hang up":
+                    self.close_connection = True
+                    return self.connection.shutdown(socket.SHUT_RDWR)
+                status, headers, body = answer if isinstance(answer, tuple) else (200, {}, answer)
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                for k, v in {"Content-Length": str(len(data)), "x-oauth-scopes": outer.scopes, **headers}.items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                """A connection for events, as in RFC 6455."""
+                accept = hashlib.sha1((self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+                self.wfile.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n"
+                                  % base64.b64encode(accept).decode()).encode())
+                self.close_connection = True
+                outer.write(self.connection, {"type": "hello"})
+                outer.links.append(self.connection)
+                outer.opened += 1
+                try:
+                    while True:
+                        first, length = self.rfile.read(2)
+                        length &= 127
+                        if length == 126:
+                            length = int.from_bytes(self.rfile.read(2), "big")
+                        mask, data = self.rfile.read(4), self.rfile.read(length)
+                        if first & 15 == 1:
+                            outer.acked.append(json.loads(bytes(b ^ mask[i % 4] for i, b in enumerate(data)))["envelope_id"])
+                        elif first & 15 == 8:
+                            break
+                except (OSError, ValueError):
+                    pass
+                outer.links.remove(self.connection)
+
+        self.server, url = serve(Fake)
+        self.socket = url.replace("http", "ws") + "/link"
+        for undo in (self.server.server_close, self.server.shutdown):
+            test.addCleanup(undo)
+        patch = mock.patch.object(slack, "API", url + "/api/")
+        patch.start()
+        test.addCleanup(patch.stop)
+
+    def usual(self, method, fields):
+        if method == "auth.test":
+            return {"ok": True, "team": "Example", "team_id": "T1", "user_id": self.ME}
+        if method == "apps.connections.open":
+            return {"ok": True, "url": self.socket}
+        if method == "users.info":
+            return {"ok": True, "user": {"profile": {"display_name": self.people[fields["user"]]}, "is_bot": fields["user"] == self.BOT}}
+        if method == "conversations.info":
+            return {"ok": True, "channel": self.places[fields["channel"]]} if fields["channel"] in self.places else {"ok": False, "error": "channel_not_found"}
+        if method == "conversations.members":
+            return {"ok": True, "members": [self.ME, self.SAM, self.PRIYA]}
+        if method in ("conversations.history", "conversations.replies"):
+            here, ts = [m for m in self.log if m["channel"] == fields["channel"]], fields.get("ts")
+            if ts:  # The oldest first. The other way round without a thread.
+                return {"ok": True, "messages": [m for m in here if ts in (m["ts"], m.get("thread_ts"))]}
+            return {"ok": True, "messages": [m for m in here if m.get("thread_ts", m["ts"]) == m["ts"] or m.get("subtype") == "thread_broadcast"][::-1]}
+        if method == "chat.postMessage":
+            return {"ok": True, "ts": self.ts()}
+        return {"ok": False, "error": "unknown_method"}
+
+    @staticmethod
+    def write(connection, body, opcode=1):
+        data = json.dumps(body).encode()
+        size = bytes([len(data)]) if len(data) < 126 else b"\x7e" + len(data).to_bytes(2, "big")
+        connection.sendall(bytes([128 | opcode]) + size + data)
+
+    def ts(self):
+        self.count += 1
+        return "%d.%06d" % (self.start + self.count, self.count)
+
+    def event(self, channel, text="", user=SAM, **more):
+        kind = {"D": "im", "G": "mpim"}.get(channel[0], "channel")
+        return dict({"type": "message", "channel": channel, "channel_type": kind, "user": user, "text": text, "ts": self.ts()}, **more)
+
+    def send(self, event, event_id=None, link=-1):
+        """Gives the message's ID."""
+        self.count += 1
+        if event.get("ts") and not event.get("hidden") and event not in self.log:
+            self.log.append(event)
+        if event.get("subtype") in ("message_changed", "message_deleted"):
+            self.log = [event["message"] if m["ts"] == event.get("message", {}).get("ts") else m for m in self.log if m["ts"] != event.get("deleted_ts")]
+        event_id = event_id or "Ev%d" % self.count
+        self.write(self.links[link], {"type": "events_api", "envelope_id": "E" + event_id, "payload": {"event_id": event_id, "event": event}})
+        return event.get("ts")
+
+    def say(self, *args, **more):
+        return self.send(self.event(*args, **more))
+
+    def calls(self, method):
+        return [fields for m, fields, _ in self.asked if m == method]
+
+
+class Slacks(unittest.TestCase):
+    def setUp(self):
+        self.fake = FakeSlack(self)
+        self.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.folder.cleanup)
+        self.path = slack.kept(self.folder.name)
+        self.slack = self.connect()
+
+    def connect(self, **more):
+        made = Slack("xapp-1", "xoxp-1", self.path, **more)
+        self.addCleanup(made.stop)
+        made.threads()
+        return made
+
+    def titles(self):
+        """The conversations, once everything sent so far has been taken in."""
+        space = self.slack._space
+        mark = self.fake.say("D2", "mark", self.fake.BOT)
+
+        def idle():
+            with space._changed:  # Its thread waits here once nothing is left to do, or to look up.
+                return ("D2", "") in space._talks and mark in space._talks["D2", ""].messages and not space._wanted and space._changed._waiters
+        until(idle)
+        return {t.name: t for t in self.slack.threads() if t.raw_id != "D2"}
+
+    def only(self):
+        thread, = self.titles().values()
+        return thread
+
+    def texts(self, thread):
+        return [(m.who, m.text) for m in self.slack.messages(thread)]
+
+    def posted(self, thread, text="On my way"):
+        self.slack.send(thread, text)
+        return self.fake.calls("chat.postMessage")[-1]
+
+    def test_direct_messages_are_answered_where_they_are(self):
+        self.fake.say("D1", "Lunch?")
+        self.fake.say("G1", "Hello both")
+        self.fake.say("G1", "Hi!", self.fake.PRIYA)
+        found = self.titles()
+        self.assertEqual(set(found), {"Sam Lee", "Group: Sam, Priya"})
+        one, group = found["Sam Lee"], found["Group: Sam, Priya"]
+        self.assertEqual((one.group, one.unread, one.preview), (False, True, "Lunch?"))
+        self.assertEqual((group.group, self.texts(group)), (True, [("Sam", "Hello both"), ("Priya", "Hi!")]))
+        self.assertEqual(self.posted(one), {"channel": "D1", "text": "On my way"})
+        self.assertEqual(self.posted(group, "a < b & c"), {"channel": "G1", "text": "a &lt; b &amp; c"})
+        self.assertFalse(self.titles()["Sam Lee"].unread)
+        self.assertEqual(self.texts(one)[-1], ("", "On my way"))
+
+    def test_a_thread_in_a_direct_message_is_its_own_conversation(self):
+        parent = self.fake.say("D1", "Two things")
+        reply = self.fake.say("D1", "First thing", thread_ts=parent)
+        found = self.titles()
+        self.assertEqual(set(found), {"Sam Lee", "Sam \u00b7 thread"})
+        thread = found["Sam \u00b7 thread"]
+        self.assertNotEqual(thread.id, found["Sam Lee"].id)
+        self.assertEqual(self.texts(found["Sam Lee"]), [("Sam", "Two things")])
+        self.assertEqual(self.texts(thread), [("Sam", "Two things"), ("Sam", "First thing")])
+        self.assertEqual(self.posted(thread), {"channel": "D1", "text": "On my way", "thread_ts": parent})
+        self.assertNotEqual(reply, parent)
+        self.assertEqual(self.posted(found["Sam Lee"]), {"channel": "D1", "text": "On my way"})
+
+    def test_a_mention_in_a_channel_is_answered_in_a_thread_under_it(self):
+        self.fake.say("C1", "Nothing to do with you")
+        self.fake.say("C1", "<@U0PRIYA> can you look?")
+        self.fake.say("C1", "<!channel> lunch is here")
+        post = self.fake.say("C1", "<@U0ME> is it live?")
+        thread = self.only()
+        self.assertEqual((thread.name, thread.group, self.texts(thread)), ("#general \u00b7 Sam", True, [("Sam", "@Alex Doe is it live?")]))
+        self.assertEqual(self.posted(thread), {"channel": "C1", "text": "On my way", "thread_ts": post})
+        self.assertEqual(self.fake.calls("conversations.replies"), [])  # It starts there, so there's nothing to look up.
+        # Whatever follows in the thread belongs to it, and the answer still goes under the first message.
+        self.fake.say("C1", "Thanks!", self.fake.PRIYA, thread_ts=post)
+        again = self.only()
+        self.assertEqual((again.id, again.name, again.last_who, len(self.texts(again))), (thread.id, thread.name, "Priya", 3))
+        self.assertEqual(self.posted(again)["thread_ts"], post)
+
+    def test_threads_i_am_in_are_followed(self):
+        # One I started, which shows once somebody answers.
+        mine = self.fake.say("C1", "Shall we ship?", self.fake.ME)
+        self.assertEqual(self.titles(), {})
+        self.fake.say("C1", "Yes!", thread_ts=mine)
+        thread = self.only()
+        self.assertEqual((thread.name, self.posted(thread)["thread_ts"]), ("#general \u00b7 Sam", mine))
+        # One I answered in, one that mentions me later on, and one from before this was running.
+        for channel, how, first in (("C2", {"user": self.fake.ME}, "I can"), ("C2", {}, "ask <@U0ME>"), ("C1", {"parent_user_id": self.fake.ME}, "Done")):
+            parent = self.fake.say(channel, "Who can help?", self.fake.PRIYA)
+            self.fake.say(channel, "Not me", thread_ts=parent)
+            self.titles()
+            self.assertFalse([t for t in self.slack.threads() if t.raw_id.endswith(parent)])  # Nothing to do with me yet.
+            self.fake.say(channel, first, thread_ts=parent, **how)
+            self.fake.say(channel, "And then?", self.fake.PRIYA, thread_ts=parent)
+            self.titles()
+            thread, = [t for t in self.slack.threads() if t.raw_id.endswith(parent)]
+            said = [text.replace("@Alex Doe", "<@U0ME>") for _, text in self.texts(thread)]
+            self.assertEqual((thread.name, said), ("#%s \u00b7 Priya" % self.fake.places[channel]["name"], ["Who can help?", "Not me", first, "And then?"]))
+            self.assertEqual(self.posted(thread)["thread_ts"], parent)
+        self.assertFalse(any("reply_broadcast" in f for f in self.fake.calls("chat.postMessage")))
+
+    def test_never_posts_to_a_channel_itself(self):
+        self.fake.say("C1", "<@U0ME> hello")
+        thread = self.only()
+        thread.raw_id = "C1"
+        with self.assertRaises(Offline):
+            self.slack.send(thread, "Oops")
+        self.assertEqual(self.fake.calls("chat.postMessage"), [])
+
+    def test_words(self):
+        person, channel = {"U1": "Sam Lee"}.get, {"C1": "general"}.get
+        for text, shown in (("Hi <@U1>, see <#C1|> &amp; <#C9|random>", "Hi @Sam Lee, see #general & #random"), ("<!here> 1 &lt; 2 &amp;lt;", "@here 1 < 2 &lt;"),
+                            ("<!subteam^S1|@ops> <!subteam^S2>", "@ops @group"), ("<!date^1392734382^{date}|Feb 18>", "Feb 18"),
+                            ("<https://www.example.com/a/|https://www.example.com/a/>", "example.com/a"), ("<https://example.com|the plan>", "the plan"),
+                            ("<mailto:a@example.com|a@example.com>", "a@example.com"), (":wave::skin-tone-3:", ":wave:"),
+                            ("<https://example.com/%s>" % ("x" * 60), "example.com/" + "x" * 27 + "\u2026")):
+            self.assertEqual(slack.plain(text, person, channel), shown)
+
+    def test_edits_deletions_and_repeats(self):
+        first = self.fake.event("D1", "Lunhc?")
+        self.fake.send(first, "Ev-a")
+        gone, late = self.fake.event("D1", "Wrong person"), self.fake.event("D1", "Said before")
+        self.fake.say("D1", "Hello?")
+        self.fake.send(first, "Ev-a")  # Slack didn't hear that it arrived.
+        self.fake.send(first, "Ev-b")
+        self.fake.send(late)  # Out of order.
+        self.fake.send(gone)
+        self.fake.say("D1", subtype="message_changed", hidden=True, message=dict(first, text="Lunch?"))
+        self.fake.say("D1", subtype="message_deleted", hidden=True, deleted_ts=gone["ts"])
+        self.fake.send(gone)
+        self.fake.say("D1", "<@U0SAM> joined", subtype="channel_join")
+        self.fake.say("D1", hidden=True, message=first)  # A reply was made, which Slack also says in this way.
+        self.assertEqual(self.texts(self.only()), [("Sam", t) for t in ("Lunch?", "Said before", "Hello?")])
+        self.assertEqual(self.fake.acked.count("EEv-a"), 2)
+
+    def test_apps_files_and_shared_replies(self):
+        image = {"mimetype": "image/jpeg", "thumb_360": "https://files.slack.com/t/small.jpg", "thumb_1024": "https://files.slack.com/t/big.jpg"}
+        post = self.fake.say("C1", "<@U0ME> build failed", None, subtype="bot_message", username="Build Robot")
+        self.fake.say("C1", "Again", thread_ts=post, subtype="thread_broadcast", root={})
+        self.fake.say("D1", "Look", subtype="file_share", files=[image])
+        self.fake.say("D1", files=[{"mimetype": "video/mp4"}])
+        self.fake.say("D1", files=[{"mimetype": "application/pdf"}])
+        self.fake.say("D1", attachments=[{"fallback": "A shared post"}])
+        self.fake.say("D1")
+        found = self.titles()
+        self.assertEqual(set(found), {"#general \u00b7 Build Robot", "Sam Lee"})  # Told to the channel too, but only here once.
+        self.assertEqual(len(self.texts(found["#general \u00b7 Build Robot"])), 2)
+        self.assertEqual([t for _, t in self.texts(found["Sam Lee"])], ["[Photo] Look", "[Video]", "[File]", "A shared post", "[Message]"])
+        with mock.patch.object(slack, "_fetch", return_value=(200, email.message_from_string("Content-Type: image/jpeg"), b"jpeg")) as fetched:
+            self.assertEqual(self.slack.messages(found["Sam Lee"])[0].picture(), b"jpeg")
+        self.assertEqual(fetched.call_args[0], ("GET", "https://files.slack.com/t/big.jpg", "xoxp-1"))
+
+    def test_the_token_goes_with_photos_to_slack_only(self):
+        for address in ("https://files.slack.com.evil.example/a.jpg", "https://evil.example/files.slack.com", "http://files.slack.com/a.jpg",
+                        "https://files.slack.com@evil.example/a.jpg", "https://files.slack.com:99/a.jpg"):
+            self.assertIsNone(slack.thumb([{"mimetype": "image/png", "thumb_360": address}]), address)
+        good = {"mimetype": "image/png", "thumb_360": "https://files.slack.com/a.png"}
+        self.assertTrue(slack.thumb([good]))
+        self.assertIsNone(slack.thumb([dict(good, is_external=True)]))
+        self.assertIsNone(slack.thumb([dict(good, mimetype="image/gif")]))
+
+    def test_nothing_sent_or_perhaps_sent(self):
+        self.fake.say("D1", "Lunch?")
+        service = Service([self.slack])
+        self.addCleanup(service.stop)
+        thread = self.only()
+        limited = (429, {"Retry-After": "7"}, {"ok": False, "error": "ratelimited"})
+        for n, (answer, outcome, detail) in enumerate((
+                ({"ok": False, "error": "is_archived"}, "failed", "archived"), ({"ok": False, "error": "restricted_action"}, "failed", "doesn't let you"),
+                (limited, "failed", "7 seconds"), ({"ok": False, "error": "token_revoked"}, "failed", "Connect it again"),
+                ({"ok": False, "error": "fatal_error"}, "uncertain", ""), ((502, {}, "oops"), "uncertain", ""), ("hang up", "uncertain", "stopped answering"))):
+            self.fake.answers["chat.postMessage"] = answer
+            for _ in range(2):  # The phone asking again gets the same outcome, and nothing more is sent.
+                status, told = service.reply(thread, "Yes", "nonce%d" % n)
+                self.assertEqual(status, outcome, answer)
+                self.assertIn(detail, told)
+            self.assertEqual(len(self.fake.calls("chat.postMessage")), n + 1)
+        with mock.patch.object(slack, "API", "http://127.0.0.1:9/api/"), self.assertRaisesRegex(Offline, "isn't reachable"):
+            self.slack.send(thread, "Yes")
+
+    def test_a_new_connection_opens_before_the_old_one_closes(self):
+        self.fake.say("D1", "One")
+        self.titles()
+        old = self.fake.links[0]
+        with mock.patch.object(Workspace, "_hang_up", wraps=Workspace._hang_up) as hung:
+            self.fake.write(old, {"type": "disconnect", "reason": "refresh_requested"})
+            until(lambda: self.fake.opened == 2 and len(self.fake.links) == 1)
+            self.assertEqual(hung.call_count, 1)
+        self.fake.say("D1", "Two")
+        self.assertEqual([t for _, t in self.texts(self.only())], ["One", "Two"])
+        self.assertEqual(len(self.fake.calls("conversations.history")), 2)  # Once for each conversation, and nothing was missed.
+
+    def test_picks_up_after_the_connection_breaks(self):
+        first = self.fake.say("D1", "One")
+        self.titles()
+        self.slack._space._heard = 0  # As after a night asleep.
+        self.fake.log += [self.fake.event("D1", "Two"), self.fake.event("D1", "In a thread", thread_ts=first)]
+        self.fake.links[0].shutdown(socket.SHUT_RDWR)
+        until(lambda: self.fake.opened == 2 and self.fake.links)
+        self.assertEqual(self.slack.threads()[0].service, "slack")  # A moment's break isn't worth mentioning.
+        self.assertIn(("Sam", "Two"), self.texts(self.only()))
+        self.assertNotIn(("Sam", "In a thread"), self.texts(self.only()))
+
+    def test_what_was_deleted_while_away_goes(self):
+        first, second = self.fake.say("D1", "One"), self.fake.say("D1", "Two")
+        self.fake.say("D1", "Three")
+        self.titles()
+        self.fake.log = [m for m in self.fake.log if m["ts"] != second]
+        self.slack._space._heard = 0
+        self.fake.links[0].shutdown(socket.SHUT_RDWR)
+        until(lambda: self.fake.opened == 2 and self.fake.links)
+        self.assertEqual([t for _, t in self.texts(self.only())], ["One", "Three"])
+
+    def test_says_what_is_wrong(self):
+        self.fake.answers["auth.test"] = {"ok": False, "error": "token_revoked"}
+        self.fake.links[0].shutdown(socket.SHUT_RDWR)
+        until(lambda: self.slack._space._problem)
+        began = time.monotonic()
+        with self.assertRaisesRegex(Offline, "User OAuth Token: Slack signed it out"):
+            self.slack.threads()
+        self.assertLess(time.monotonic() - began, 1)  # Other services don't wait for it.
+
+    def test_one_connection_however_many_ask(self):
+        self.fake.say("D1", "One")
+        self.titles()
+        other = self.connect(suggest=True)  # As when a setting changes: the new one starts before the old one stops.
+        self.slack.stop()
+        self.slack.stop()
+        self.assertEqual((self.fake.opened, [t.name for t in other.threads() if t.raw_id == "D1"]), (1, ["Sam Lee"]))
+        other.stop()
+        until(lambda: not self.fake.links)
+        self.assertEqual(Workspace._shared, {})
+
+    def test_a_restart_keeps_the_threads_but_not_the_words(self):
+        parent = self.fake.event("C1", "Shall we ship?", self.fake.ME)
+        self.fake.send(parent)
+        reply = self.fake.event("C1", "Maybe tomorrow", thread_ts=parent["ts"])
+        self.fake.send(reply)
+        before = self.only()
+        kept = until(lambda: Path(self.path).exists() and Path(self.path).read_text())
+        self.assertTrue(private(self.path))
+        self.assertIn(parent["ts"], kept)
+        for secret in ("ship", "tomorrow", "Sam", "general", "xoxp", "xapp"):
+            self.assertNotIn(secret, kept)
+        self.slack.stop()
+        later = self.fake.event("C1", "Ship it", thread_ts=parent["ts"])
+        parent["last_read"] = reply["ts"]
+        self.fake.log.append(later)
+        until(lambda: not self.fake.links)
+        self.slack = self.connect()
+        thread = self.only()
+        self.assertEqual((thread.id, thread.unread, [t for _, t in self.texts(thread)]), (before.id, True, ["Shall we ship?", "Maybe tomorrow", "Ship it"]))
+
+    def test_old_messages_wait_when_slack_says_so(self):
+        self.fake.answers["conversations.history"] = (429, {"Retry-After": "1"}, {"ok": False, "error": "ratelimited"})
+        self.fake.log.append(self.fake.event("D1", "Earlier"))
+        self.fake.say("D1", "Now")
+        until(lambda: self.fake.calls("conversations.history"))
+        until(lambda: self.slack.threads() and self.texts(self.slack.threads()[0]) == [("Sam", "Now")])
+        del self.fake.answers["conversations.history"]
+        until(lambda: len(self.texts(self.slack.threads()[0])) == 2)
+        self.assertLess(len(self.fake.calls("conversations.history")), 4)
+
+    def test_no_model_sees_any_of_it_until_allowed(self):
+        class Model(Seer):
+            asked = ()
+
+            def __call__(self, name, messages, why=None, count=True):
+                self.asked += tuple(m.text for m in messages)
+                return ["Yes"]
+            ahead = __call__
+        image = {"mimetype": "image/png", "thumb_360": "https://files.slack.com/a.png"}
+        self.fake.say("D1", "Lunch?")
+        self.fake.say("D1", files=[image])
+        self.only()
+
+        def used(connector):
+            model = Model()
+            model.go.set()
+            service = Service([connector, Demo()], model, poll_seconds=0.05)
+            threading.Thread(target=service.poll_forever, daemon=True).start()
+            slacks = next(t["id"] for t in run(service, {"op": "threads"})[1]["threads"] if t["service"] == "slack" and t["name"] == "Sam Lee")
+            seen = []
+            while (body := run(service, {"op": "newest", "seen": seen, "describe": True})[1])["thread"]:
+                seen.append(body["thread"]["key"])
+            for op in ("messages", "described", "suggestions"):
+                body = run(service, {"op": op, "id": slacks, "describe": True})[1]
+            until(lambda: any("table" in t for t in model.asked))  # The demo's, so the model was at work.
+            time.sleep(0.2)
+            service.stop()
+            return "Lunch?" in model.asked, bool(model.looked), body["suggestions"]
+        self.assertEqual(used(Slack("xapp-1", "xoxp-1", self.path)), (False, False, []))
+        self.assertEqual(used(Slack("xapp-1", "xoxp-1", self.path, suggest=True)), (True, True, ["Yes"]))
+
+    def test_nothing_private_is_logged(self):
+        with contextlib.redirect_stdout(io.StringIO()) as told:
+            self.fake.send({"type": "message", "channel": "D1", "text": "a secret plan"})  # Without what every message has.
+            self.fake.say("D1", "a secret plan")
+            self.titles()
+            self.fake.answers["auth.test"] = {"ok": False, "error": "invalid_auth"}
+            self.fake.links[0].shutdown(socket.SHUT_RDWR)
+            until(lambda: self.slack._space._problem)
+        self.assertIn("slack: ", told.getvalue())
+        for private_thing in ("secret", "Sam", "xoxp", "xapp", "link"):
+            self.assertNotIn(private_thing, told.getvalue())
+
+
+class AskFirst(InRooms):
+    def test_no_model_sees_slack_or_telegram_until_each_is_allowed(self):
+        """From the saved settings on, by every way there is: drafted ahead, opened, asked for, and photos."""
+        class Model:
+            pictures, costs = True, False
+
+            def __init__(self):
+                self.saw, self.looked = set(), set()
+
+            def __call__(self, name, messages, why=None, count=True, begun=None):
+                self.saw |= {m.text for m in messages}
+                return ["Yes"]
+            ahead = __call__
+
+            def describe(self, message):
+                self.looked.add(message.text)
+                return "a dog"
+
+        fake = FakeSlack(self)
+        env = {"SLACK_APP_TOKEN": "xapp-1", "SLACK_USER_TOKEN": "xoxp-1", "QR_MATRIX_URL": "http://x", "QR_MATRIX_TOKEN": "t", "QR_BRIDGE_SECRET": "s",
+               "QR_CHATS": "telegram,signal", "QR_TELEGRAM": "1", "QR_SIGNAL": "1"}
+        now = {"origin_server_ts": int(time.time() * 1000)}
+        for place in ("telegram", "signal"):
+            self.ROOM = "!%s:quickreply.local" % place
+            self.take(dict(self.said("$1", "words in " + place), **now),
+                      dict(self.said("$2", "photo in " + place, kind="m.image", filename="p.jpg", url="mxc://quickreply.local/abcdefgh"), **now),
+                      state=[self.state("m.bridge", "x", {"bridgebot": "@%sbot:quickreply.local" % place, "channel": {"id": "user:1"}}),
+                             self.state("m.room.member", self.SAM, {"membership": "join", "displayname": "Sam Lee"})])
+        with mock.patch.object(Matrix, "at", lambda *a: self.matrix), mock.patch.object(Bridge, "problem", lambda b: None):
+            for allowed in ((), ("slack",), ("telegram",), ("slack", "telegram")):
+                model = Model()
+                service = Service(connectors(dict(env, **{"QR_%s_AI" % name.upper(): "1" for name in allowed})), model, poll_seconds=0.05)
+                self.addCleanup(service.stop)
+                until(lambda: "slack" not in service.threads(max_age=0)[1] and fake.links)
+                fake.say("D1", "words in slack")
+                fake.say("D1", "photo in slack", files=[{"mimetype": "image/png", "thumb_360": "https://files.slack.com/a.png"}])
+                until(lambda: any(t.preview == "[Photo] photo in slack" for t in service.threads(max_age=0)[0]))
+                threading.Thread(target=service.poll_forever, daemon=True).start()
+                seen, asked = [], {}
+                while (got := run(service, {"op": "newest", "seen": seen, "describe": True})[1])["thread"]:
+                    seen.append(got["thread"]["key"])
+                for t in service.threads()[0]:
+                    for op in ("messages", "described", "suggestions"):
+                        got = run(service, {"op": op, "id": t.id, "describe": True})[1]
+                    asked[t.service] = got["suggestions"]
+                time.sleep(0.2)  # A few more rounds of drafting ahead.
+                service.stop()
+                for place in ("slack", "telegram", "signal"):
+                    may = place == "signal" or place in allowed
+                    with self.subTest(allowed=allowed, place=place):
+                        self.assertEqual((any(place in text for text in model.saw), any(place in text for text in model.looked), asked[place]),
+                                         (may, may, ["Yes"] if may else []))
+
+
 def provider(answers, seen, headers=()):
     """A model provider. `answers` maps a path to a body, or to a function of the request that gives (status, body)."""
     class Fake(BaseHTTPRequestHandler):
@@ -2367,9 +2859,9 @@ class ManagementPage(unittest.TestCase):
         self.sign_in()
         self.settings.save({"GMAIL_APP_PASSWORD": "app-secret", "BLUEBUBBLES_PASSWORD": "bb-secret",
                             "QR_CALENDARS": "https://cal.example/private-abc/basic.ics",
-                            "QR_CLAUDE_KEY": "ai-secret", "QR_CLAUDE_ADMIN_KEY": "admin-secret"})
+                            "QR_CLAUDE_KEY": "ai-secret", "QR_CLAUDE_ADMIN_KEY": "admin-secret", "SLACK_USER_TOKEN": "xoxp-secret"})
         shown = json.dumps(self.call("state")[1])
-        for secret in ("app-secret", "bb-secret", "private-abc", "ai-secret", "admin-secret", KEY, "ramen", "Sam Lee"):
+        for secret in ("app-secret", "bb-secret", "private-abc", "ai-secret", "admin-secret", "xoxp-secret", KEY, "ramen", "Sam Lee"):
             self.assertNotIn(secret, shown)
         self.assertIn("cal.example", shown)
 
@@ -2604,6 +3096,43 @@ class ManagementPage(unittest.TestCase):
         self.assertFalse(body["accounts"]["telegram"]["suggest"])
         self.assertTrue(self.call("chat_suggestions", {"name": "telegram", "on": True})[1]["accounts"]["telegram"]["suggest"])
         self.assertEqual(self.call("chat_suggestions", {"name": "whatsapp", "on": True})[0], 400)
+        self.assertFalse(self.call("state")[1]["accounts"]["slack"]["suggest"])  # One says nothing about the other.
+        with mock.patch("quickreply.admin.Bridge.sign_out"):  # The next one may be another account.
+            self.assertFalse(self.call("chat_remove", {"name": "telegram"})[1]["accounts"]["telegram"]["suggest"])
+
+    def test_connecting_slack(self):
+        self.sign_in()
+        fake, both = FakeSlack(self), {"app": "xapp-1-A", "user": "xoxp-1-B"}
+        ask = lambda name, **fields: self.call(name, fields)[1]
+        self.assertIn("starts with xoxp-", ask("save_slack", app="xapp-1-A", user="xoxb-1")["error"])
+        self.assertIn("starts with xapp-", ask("save_slack", user="xoxp-1-B")["error"])
+        self.assertIn("wrong way round", ask("save_slack", app=both["user"], user=both["app"])["error"])
+        fake.answers["apps.connections.open"] = {"ok": False, "error": "invalid_auth"}
+        self.assertIn("App-Level Token", ask("save_slack", **both)["error"])
+        del fake.answers["apps.connections.open"]
+        scopes, fake.scopes = fake.scopes, "chat:write"
+        self.assertIn("channels:history", ask("save_slack", **both)["error"])
+        fake.scopes = scopes
+        self.assertEqual((fake.opened, self.settings.all().get("SLACK_USER_TOKEN")), (0, None))  # Trying them out listens to nothing.
+        state = ask("save_slack", **both)
+        self.assertEqual((state["accounts"]["slack"]["ok"], state["accounts"]["slack"]["suggest"], state["demo"]), (True, False, False))
+        fake.say("D1", "Lunch at the secret place?")
+        kept = os.path.join(self.folder.name, "slack.json")
+        until(lambda: os.path.exists(kept))
+        self.assertTrue(self.call("chat_suggestions", {"name": "slack", "on": True})[1]["accounts"]["slack"]["suggest"])
+        self.assertTrue(self.host.service._connectors["slack"].suggest)
+        self.assertEqual(self.call("save_model", {"servers": "http://127.0.0.1:9", "model": "big:cloud"})[0], 400)
+        state = ask("save_slack")  # Both stay as they were.
+        self.assertEqual((state["conversations"], fake.opened, len(fake.links)), (1, 1, 1))
+        for private_thing in (*both.values(), "secret place", "Sam Lee"):
+            self.assertNotIn(private_thing, json.dumps(state))
+        self.assertEqual(self.host.service._connectors["slack"]._space._users, 1)
+        ask("save_slack", app="xapp-2-A")
+        until(lambda: fake.opened == 2 and len(fake.links) == 1)
+        state = ask("remove_slack")
+        self.assertEqual({k: state["accounts"]["slack"][k] for k in ("saved", "on", "suggest")}, {"saved": False, "on": False, "suggest": False})
+        until(lambda: not fake.links)
+        self.assertFalse(os.path.exists(kept))
 
     def test_every_kind_of_question_when_signing_in(self):
         self.sign_in()

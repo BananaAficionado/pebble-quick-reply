@@ -31,6 +31,8 @@ What Quick Reply does to limit that:
 - **Your calendar and the weather** are sent only if you tick that box, only when a message is about them, and only as busy or free,
   or the time of an event it names.
 - **Photos** are never sent unless you [turn that on](#photos).
+- **Slack and Telegram** are left out, words and photos, until you turn on suggestions for each under **Accounts**. That goes for a
+  model on your own computer too. See [Slack and AI models](slack.md#ai-models) and [Telegram](server.md#telegram).
 - It asks only when you open a message, never in the background, so you don't pay for ones you don't read.
 
 ## On your own computer
@@ -150,7 +152,7 @@ What limits it:
 - Quick Reply doesn't keep it.
 - If a provider refuses a photo, it answers from the words alone, and gets no more photos until you save the settings or restart.
 
-Photos from iMessage and the chat services work. GIFs, stickers, videos and Gmail attachments don't. Replies are still only text.
+Photos from iMessage, Slack and the chat services work, those from Slack and Telegram once you've turned on suggestions for each. GIFs, stickers, videos and Gmail attachments don't. Replies are still only text.
 
 ### Photos on the watch
 
@@ -220,6 +222,7 @@ These can be set as environment variables instead. What's saved on the page wins
 | `QR_AI_FACTS` | `1` to send what the calendar and weather say |
 | `QR_CLAUDE_PICTURES` | The model's name, to let it see photos. It has to match the model in use. The same for the other providers. Not checked first |
 | `OLLAMA_PICTURES` | The same for your own Ollama servers |
+| `QR_SLACK_AI`, `QR_TELEGRAM_AI` | `1` to let the model see messages from Slack, or from Telegram |
 | `QR_AI_LIMIT` | The most tokens in a month, for each provider |
 | `QR_AI_FALLBACK` | The model that steps in: any of the values for `QR_AI`, except `off` |
 | `OLLAMA_FALLBACK_MODEL`, `OLLAMA_FALLBACK_PICTURES` | The model on your own Ollama servers when that's `ollama`, and the same name again to let it see photos |

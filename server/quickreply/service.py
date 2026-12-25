@@ -31,7 +31,7 @@ class Service:
         self._sent = OrderedDict()
         self._answered = set()  # A sent email isn't in the inbox, so Gmail can't tell us.
         self._read = {}  # What had been said in each conversation when a watch last opened it.
-        self._readers = ThreadPoolExecutor(8)
+        self._readers = ThreadPoolExecutor(12)  # One for each service, so that none waits for another.
         self._model = ThreadPoolExecutor(1)
         self._opened = ThreadPoolExecutor(2)  # For opened messages when there's a fallback, so none waits behind another.
         self._early = set()  # Which suggestions were asked for ahead, without a fallback.
@@ -54,6 +54,9 @@ class Service:
     def stop(self):
         """For when another takes over. Lets what is under way finish."""
         self._stopped.set()
+        for c in self._connectors.values():
+            if hasattr(c, "stop"):
+                c.stop()
         self._readers.shutdown(wait=False)
         self._model.shutdown(wait=False)
         self._looker.shutdown(wait=False)

@@ -30,7 +30,8 @@ Then, for all of them:
 
 1. **[Set up the watch and iPhone](docs/phone.md)**: add the watch app, pair, and make the shortcut
 2. **[Set up iMessage](docs/imessage.md)**, if you want it. It needs a Mac that stays on
-3. **[Choose an AI model](docs/models.md)**, if you want replies suggested
+3. **[Set up Slack](docs/slack.md)**, if you want it. It needs no Mac
+4. **[Choose an AI model](docs/models.md)**, if you want replies suggested
 
 > [!TIP]
 > **Which should I choose?** The computer has to be on and awake for the watch to reach it. If you have one that always is, use that. A
@@ -49,7 +50,7 @@ Then, for all of them:
   The black and white Pebble 2 Duo has descriptions only. [More](docs/models.md#photos)
 - **Keeps messages private.** Everything between phone and computer is encrypted. Messages aren't stored, except that WhatsApp and
   the other chat services, if you add them, keep the last 7 days. If you choose a cloud model, messages you open are sent to that company, and
-  photos only if you turn that on.
+  photos only if you turn that on. Slack and Telegram messages are left out until you choose otherwise.
 - **Shows what the AI uses.** Response times, tokens, and how much of your plan is Quick Reply.
 - **Works by touch or buttons.** Scroll, tap and swipe on the Time 2 and Round 2, or use the buttons on any of them.
 - **Updates as you like.** It installs new versions by itself, tells you about them, or doesn't check. [More](docs/updates.md)
@@ -63,7 +64,7 @@ Then, for all of them:
 
 ```
 iPhone gets a message  →  a shortcut opens Quick Reply on the watch
-watch  ⇄  Pebble app on the iPhone  ⇄  your computer  ⇄  iMessage, Gmail, WhatsApp and others
+watch  ⇄  Pebble app on the iPhone  ⇄  your computer  ⇄  iMessage, Gmail, Slack, WhatsApp and others
                                              └─ the AI model, there or in the cloud
 ```
 
@@ -78,6 +79,7 @@ An early version. It works with the demo conversations it starts with.
 |---|---|
 | iMessage | Connects to a real account; replying is still being tested. Needs an always-on Mac with [BlueBubbles](docs/imessage.md) |
 | Gmail | Built, not yet tried with a real account |
+| Slack | New. Built from Slack's documentation and tested against a made-up Slack, not yet tried with a real account. [What it shows](docs/slack.md#what-it-shows-and-where-a-reply-goes) |
 | WhatsApp, Messenger | Server only. Both connect to a real account; replying is still being tested. Against Meta's terms: read [the risks](docs/server.md#chat-services) |
 | Telegram, Signal, Instagram, Discord | Server only. New: not yet tried with a real account. Read [the risks](docs/server.md#chat-services) |
 | Pebble 2 Duo | New. Tried in the emulator, not yet on a real watch |
@@ -120,6 +122,10 @@ Opening by itself relies on an iPhone automation, which is still being tested. S
   something else, they answer that instead.
 - A group question that names someone else gets no suggestions, only dictation and your quick replies.
 - A reply goes to the whole conversation, never to one message in it.
+- In Slack, each thread is a conversation of its own, apart from its channel. So a reply to a thread goes to that thread, and a reply
+  to a channel post that mentions you starts a thread under it. It never makes a new post in a channel. [More](docs/slack.md)
+- In Discord, threads work the same way, but a reply to a channel post goes in the channel, as an answer to that post.
+  [More](docs/server.md#discord)
 
 ## A model tuned for replies
 
@@ -189,4 +195,4 @@ cd desktop && npx @tauri-apps/cli@2.11 build
 ## Licence
 
 [MIT](LICENSE). Encryption on the phone is [TweetNaCl.js](https://tweetnacl.js.org), in the public domain.
-Not made or endorsed by Pebble, Apple or Meta.
+Not made or endorsed by Pebble, Apple, Meta, Slack, Telegram, Signal or Discord.
