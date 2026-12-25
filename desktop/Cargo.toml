@@ -1,6 +1,6 @@
 [package]
 name = "quick-reply"
-version = "0.8.0"
+version = "0.8.1"
 description = "Answer iPhone messages from a Pebble, from your own computer"
 authors = ["BananaAficionado"]
 license = "MIT"

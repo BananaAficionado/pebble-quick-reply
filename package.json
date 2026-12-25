@@ -2,7 +2,7 @@
   "name": "quick-reply",
   "description": "Reply to iPhone messages from a Pebble, through an app on your own computer",
   "author": "BananaAficionado",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "keywords": [
     "pebble-app"
   ],
