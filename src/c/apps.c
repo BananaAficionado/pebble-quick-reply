@@ -46,13 +46,14 @@ const char *service_name(const char *service) {
 
 GColor service_color(const char *service) {
   if (MONO) return g_look.fore;
+  bool dark = gcolor_equal(g_look.back, GColorBlack);  // Where the deepest colours would hardly show.
   if (!strcmp(service, "imessage")) return GColorIslamicGreen;
   if (!strcmp(service, "whatsapp")) return GColorJaegerGreen;
   if (!strcmp(service, "messenger")) return GColorBlueMoon;
-  if (!strcmp(service, "slack")) return GColorPurple;
+  if (!strcmp(service, "slack")) return dark ? GColorPurpureus : GColorPurple;
   if (!strcmp(service, "telegram")) return GColorVividCerulean;
-  if (!strcmp(service, "signal")) return GColorElectricUltramarine;
-  if (!strcmp(service, "instagram")) return GColorJazzberryJam;
+  if (!strcmp(service, "signal")) return dark ? GColorLavenderIndigo : GColorElectricUltramarine;
+  if (!strcmp(service, "instagram")) return dark ? GColorFashionMagenta : GColorJazzberryJam;
   if (!strcmp(service, "discord")) return GColorVeryLightBlue;
   // Only where somebody asked for the apps' colours, as it's close to the one for errors.
   if (!strcmp(service, "gmail") && g_look.style & STYLE_COLOR) return GColorRed;
