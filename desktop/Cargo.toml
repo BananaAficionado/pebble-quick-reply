@@ -17,7 +17,8 @@ tauri-plugin-autostart = "2.5"
 tauri-plugin-opener = "2.5"
 tauri-plugin-single-instance = "2.3"
 tauri-plugin-notification = "2.3"
-tauri-plugin-updater = "2.9"
+# Without its "zip" feature, which only unpacks the zipped installers of Tauri 1. Ours aren't zipped.
+tauri-plugin-updater = { version = "2.9", default-features = false, features = ["rustls-tls", "system-proxy"] }
 keepawake = "0.6"
 getrandom = "0.3"
 serde_json = "1"
