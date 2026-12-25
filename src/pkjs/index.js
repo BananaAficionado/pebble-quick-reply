@@ -39,7 +39,7 @@ function order() { return stored('settings', {}).order || []; }
 // The apps there have been chats from, so nobody has to arrange ones they don't use. All of them until there are any.
 function used() {
   var seen = stored('settings', {}).used || [];
-  return seen.length ? APPS.filter(function (app) { return seen.indexOf(app) >= 0 || order().indexOf(app) >= 0; }) : APPS;
+  return seen.length ? seen : APPS;
 }
 function noteUsed(threads) {
   var before = stored('settings', {}).used || [];

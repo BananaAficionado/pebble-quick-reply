@@ -281,8 +281,8 @@
       $('archived').disabled = false;
       modes.forEach(function (r) { r.checked = r.value === s.photoMode; r.disabled = false; });
       styles.forEach(function (b) { b.checked = !!(s.style || {})[b.value]; b.disabled = false; });
-      var own = (s.order || []).filter(function (app) { return apps[app]; });
-      order = own.concat((s.used || order).filter(function (app) { return own.indexOf(app) < 0; }));
+      var used = s.used || order, own = (s.order || []).filter(function (app) { return used.indexOf(app) >= 0; });
+      order = own.concat(used.filter(function (app) { return own.indexOf(app) < 0; }));
       sorts[own.length ? 1 : 0].checked = true;
       listOrder();
       showOrder();

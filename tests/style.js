@@ -52,6 +52,4 @@ settings.used = ['imessage', 'signal'];
 store.settings = JSON.stringify(settings);
 start();
 assert.deepStrictEqual(page({ type: 'load' }).used, ['imessage', 'signal'], 'should then offer only the ones in use');
-page({ type: 'order', order: ['signal', 'gmail', 'imessage'] });
-assert.deepStrictEqual(page({ type: 'load' }).used, ['imessage', 'gmail', 'signal'], 'should keep an app that was put in order');
 console.log('Chats show their app the way that was chosen.');
