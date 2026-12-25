@@ -747,6 +747,14 @@ class ChatRooms(InRooms):
             self.assertEqual(made["double_puppet"]["secrets"]["quickreply.local"], "as_token:" + was["QR_MATRIX_TOKEN"])
             self.assertTrue(all(private(p) for p in Path(folder).rglob("*") if p.is_file() and p.suffix != ".db" and p != Path(settings._path)))
 
+    def test_the_parts_for_truenas_match_the_compose_file(self):
+        def parts(name):
+            text = Path(__file__).with_name(name).read_text()
+            found = re.findall(r"^  (\w+):(?: &bridge)?\n((?:    .*\n)+)", text, re.M)
+            return {n: re.findall(r"^    (?:image|entrypoint|init): .*$", body, re.M) for n, body in found if n == "matrix" or n in chats.BRIDGES}
+        self.assertEqual(set(parts("compose.yaml")), {"matrix", *chats.BRIDGES})
+        self.assertEqual({n: sorted(p) for n, p in parts("truenas-chats.yaml").items()}, {n: sorted(p) for n, p in parts("compose.yaml").items()})
+
     def test_the_older_bridge_gets_its_settings_where_it_looks_for_them(self):
         with tempfile.TemporaryDirectory() as folder:
             settings, at = Settings(os.path.join(folder, "settings.env")), os.path.join(folder, "chats")

@@ -213,8 +213,9 @@ function chat(name, title, about) {
     last = '';
     show(await call('chat_start', { name, way }), mine);
   }, error);
-  const ways = el('div', null, el('p.small', null, RISK[name] + RISK_KEEP), el('label.check', null, agree, ' I understand, and it’s my own account'),
+  const ways = el('div', null, el('p.small', null, RISK[name] + RISK_KEEP),
     name === 'signal' && el('p.small', null, 'Messages that disappear are deleted here when their time is up, counted from when they were sent. If Signal offers to transfer your message history, choose not to.'),
+    el('label.check', null, agree, ' I understand, and it’s my own account'),
     ...(name === 'signal' ? [el('.row', null, begin('qr'))]
       : name === 'discord' ? [el('.row', null, begin('qr')), el('details', null, el('summary.small', null, 'QR code not working?'),
         el('p.small', null, 'Discord sometimes asks for a CAPTCHA, which can’t be shown here. A computer’s browser can do it in five steps.'), begin('token'))]
@@ -228,7 +229,7 @@ function chat(name, title, about) {
       onchange: async (e) => { try { changed(await call('chat_suggestions', { name, on: e.target.checked }), 'Saved.'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message); } } }),
       el('span', null, 'Suggest replies, and describe photos', el('div.dim.small', null, title + '’s terms limit using its messages with AI. Read them before you turn this on.'))),
     name === 'discord' && a.on && servers(),
-    a.waits ? telegramApp(error) : a.on ? el('.row', null, action('Disconnect', 'danger', async () => { if (await sure('Disconnect ' + title + '?', 'Disconnect')) changed(await call('chat_remove', { name }), 'Disconnected.'); }, error)) : panel, error);
+    a.waits ? el('div', null, el('p.small', null, RISK[name] + RISK_KEEP), telegramApp(error)) : a.on ? el('.row', null, action('Disconnect', 'danger', async () => { if (await sure('Disconnect ' + title + '?', 'Disconnect')) changed(await call('chat_remove', { name }), 'Disconnected.'); }, error)) : panel, error);
 }
 // Direct messages come by themselves. A server's channels only do once it's chosen.
 function servers() {

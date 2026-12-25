@@ -1,0 +1,91 @@
+# The chat services, for the YAML of a custom app on TrueNAS. docs/truenas.md says how, and what to do first.
+# Under "services:", keep matrix and the ones you want. Replace /mnt/POOL/apps/quick-reply/data with your folder, and
+# UID:GID with its owner. The rest of your app's YAML stays, but Quick Reply's own part needs networks: [chats, default].
+services:
+  matrix:
+    image: ghcr.io/element-hq/synapse:v1.167.1
+    restart: unless-stopped
+    user: "UID:GID"
+    entrypoint: [python, -m, synapse.app.homeserver, --config-path, /data/homeserver.yaml]
+    volumes: ["/mnt/POOL/apps/quick-reply/data/chats/matrix:/data"]
+    networks: [chats]
+    mem_limit: 1g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  whatsapp:
+    image: dock.mau.dev/mautrix/whatsapp:v26.12
+    restart: unless-stopped
+    user: "UID:GID"
+    entrypoint: [/usr/bin/mautrix-whatsapp, -c, /data/config.yaml]
+    volumes: ["/mnt/POOL/apps/quick-reply/data/chats/whatsapp:/data"]
+    networks: [chats, default]
+    depends_on: {matrix: {condition: service_healthy}}
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  messenger:
+    image: dock.mau.dev/mautrix/meta:latest
+    restart: unless-stopped
+    user: "UID:GID"
+    entrypoint: [/usr/bin/mautrix-meta, -c, /data/config.yaml]
+    volumes: ["/mnt/POOL/apps/quick-reply/data/chats/messenger:/data"]
+    networks: [chats, default]
+    depends_on: {matrix: {condition: service_healthy}}
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  telegram:
+    image: dock.mau.dev/mautrix/telegram:v26.12
+    restart: unless-stopped
+    user: "UID:GID"
+    init: true
+    entrypoint: [/bin/sh, -c, "until [ -s /data/config.yaml ]; do sleep 2; done; exec /usr/bin/mautrix-telegram -c /data/config.yaml"]
+    volumes: ["/mnt/POOL/apps/quick-reply/data/chats/telegram:/data"]
+    networks: [chats, default]
+    depends_on: {matrix: {condition: service_healthy}}
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  signal:
+    image: dock.mau.dev/mautrix/signal:v26.12
+    restart: unless-stopped
+    user: "UID:GID"
+    entrypoint: [/usr/bin/mautrix-signal, -c, /data/config.yaml]
+    volumes: ["/mnt/POOL/apps/quick-reply/data/chats/signal:/data"]
+    networks: [chats, default]
+    depends_on: {matrix: {condition: service_healthy}}
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  instagram:
+    image: dock.mau.dev/mautrix/meta:ig-v26.12
+    restart: unless-stopped
+    user: "UID:GID"
+    entrypoint: [/usr/bin/mautrix-meta, -c, /data/config.yaml]
+    volumes: ["/mnt/POOL/apps/quick-reply/data/chats/instagram:/data"]
+    networks: [chats, default]
+    depends_on: {matrix: {condition: service_healthy}}
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  discord:
+    image: dock.mau.dev/mautrix/discord:v0.7.8
+    restart: unless-stopped
+    user: "UID:GID"
+    entrypoint: [/usr/bin/mautrix-discord, -c, /data/config.yaml]
+    volumes: ["/mnt/POOL/apps/quick-reply/data/chats/discord:/data"]
+    networks: [chats, default]
+    depends_on: {matrix: {condition: service_healthy}}
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  chats:
+    internal: true
