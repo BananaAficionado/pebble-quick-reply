@@ -60,7 +60,19 @@
   <p id="tested" class="dim" role="status"></p>
 </section>
 <section>
-  <h2>Connected apps</h2>
+  <h2>Messaging apps</h2>
+  <label><input name="style" type="checkbox" value="group" disabled> Group chats by app</label>
+  <p class="dim">Puts each app’s chats under its own heading. The app with the newest message comes first.</p>
+  <h3>Show which app a chat is in</h3>
+  <p class="dim">Choose any of these.</p>
+  <label><input name="style" type="checkbox" value="name" disabled> Name</label>
+  <p class="dim">Such as “WhatsApp”.</p>
+  <label><input name="style" type="checkbox" value="icon" disabled> Icon</label>
+  <p class="dim">A small one, beside the name or instead of it.</p>
+  <div class="coloured">
+  <label><input name="style" type="checkbox" value="colour" disabled> Colour</label>
+  <p class="dim">Your messages and replies take the app’s colour instead of your accent colour, such as green for WhatsApp.</p>
+  </div>
   <h3>WhatsApp</h3>
   <label><input id="archived" type="checkbox" disabled> Show archived chats</label>
   <p class="dim">Off leaves them out of the watch, even when a new message arrives. They stay archived in WhatsApp either way.</p>
@@ -84,7 +96,7 @@
   <label><input id="dark" type="checkbox" disabled> Dark mode</label>
   <div class="coloured">
   <div id="accents" role="radiogroup" aria-label="Accent colour"></div>
-  <p class="dim">WhatsApp, Messenger and iMessage keep their own colours.</p>
+  <p class="dim">New messages from WhatsApp, Messenger and iMessage always open in the app’s own colour.</p>
   </div>
 </section>
 <section>
@@ -192,6 +204,14 @@
   });
   $('dark').onchange = sendLook;
   $('archived').onchange = function () { Pebble.sendMessage('pkjs', { type: 'archived', on: $('archived').checked }); };
+  var styles = [].slice.call(document.getElementsByName('style'));
+  styles.forEach(function (box) {
+    box.onchange = function () {
+      var chosen = {};
+      styles.forEach(function (b) { chosen[b.value] = b.checked; });
+      Pebble.sendMessage('pkjs', { type: 'style', style: chosen });
+    };
+  });
   var photos;  // Whether the computer lets its model look at them. Unknown until it has been asked.
   var modes = [].slice.call(document.getElementsByName('photo'));
   var picked = function () { return modes.filter(function (r) { return r.checked; }).map(function (r) { return r.value; })[0]; };
@@ -211,6 +231,7 @@
       $('archived').checked = !!s.archived;
       $('archived').disabled = false;
       modes.forEach(function (r) { r.checked = r.value === s.photoMode; r.disabled = false; });
+      styles.forEach(function (b) { b.checked = !!(s.style || {})[b.value]; b.disabled = false; });
       photos = s.photos;
       sayPhotos();
       if (s.look) {

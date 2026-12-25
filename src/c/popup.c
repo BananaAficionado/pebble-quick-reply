@@ -112,11 +112,7 @@ static void draw_content(Layer *layer, GContext *ctx) {
     graphics_draw_text(ctx, m[2], name_font(), GRect(SIDE - FIT(10, 0, 0), y, width + FIT(20, 0, 0), NAME_HEIGHT),
                        GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
     y += NAME_HEIGHT + fx_mix(30, 0, s_open);
-    char from[40];
-    snprintf(from, sizeof(from), "%s · %s", service_name(m[1]), m[4]);
-    graphics_context_set_text_color(ctx, g_look.dim);
-    graphics_draw_text(ctx, from, fonts_get_system_font(FONT_SMALL), GRect(SIDE, y, width, 22),
-                       GTextOverflowModeTrailingEllipsis, TEXT_ALIGN, NULL);
+    draw_app(ctx, m[1], m[4], g_look.style, fonts_get_system_font(FONT_SMALL), GRect(SIDE, y, width, 22), TEXT_ALIGN, g_look.dim, color);
     y += FROM_HEIGHT + fx_mix(30, 0, s_open);
     if (s_note_height) {
       y += 6;
@@ -196,6 +192,7 @@ static void reveal(const char *data) {
   snprintf(g_chat.name, sizeof(g_chat.name), "%s", m[2]);
   snprintf(g_chat.service, sizeof(g_chat.service), "%s", m[1]);
   g_chat.can_reply = m[5][0] == '1';
+  look_for(g_chat.service);
   table_free(&g_suggestions);
   g_suggesting = g_chat.can_reply;
   if (g_chat.can_reply) comm_request("suggest", g_chat.id, NULL);

@@ -30,6 +30,15 @@ function look() {
   return stored('settings', {}).look || { dark: false, accent: '0055aa' };
 }
 
+// How chats show which app they're in, as the STYLE_ bits in src/c/ui.h.
+var STYLES = { group: 1, name: 2, icon: 4, colour: 8 };
+function style() { return stored('settings', {}).style || { name: true }; }
+function styleBits() {
+  var bits = 0;
+  for (var k in STYLES) if (style()[k]) bits |= STYLES[k];
+  return bits;
+}
+
 function platform() {
   var watch = Pebble.getActiveWatchInfo && Pebble.getActiveWatchInfo();
   return watch ? watch.platform : '';
@@ -54,7 +63,7 @@ function heard(r) {
 }
 
 function sendLook() {
-  send({ CMD: 'look', SEQ: 0, ID: '', DATA: pack([[look().dark ? '1' : '0', String(parseInt(look().accent, 16) || 0)]]) });
+  send({ CMD: 'look', SEQ: 0, ID: '', DATA: pack([[look().dark ? '1' : '0', String(parseInt(look().accent, 16) || 0), String(styleBits())]]) });
 }
 
 // Tells one opening of the app from the next, so a test message goes when the app closes.
@@ -329,9 +338,16 @@ Pebble.addEventListener('configmessage', function (e) {
   var m = e.data || {};
   var s = settings();
   settingsUntil = Date.now() + 5 * 60000;
-  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look(), mono: mono(), archived: archived(), photoMode: photoMode(), photos: stored('settings', {}).photos });
+  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look(), style: style(), mono: mono(), archived: archived(), photoMode: photoMode(), photos: stored('settings', {}).photos });
   if (m.type === 'look') {
     save({ look: { dark: !!m.dark, accent: String(m.accent) } });
+    sendLook();
+    return e.respond({});
+  }
+  if (m.type === 'style') {
+    var chosen = {};
+    for (var k in STYLES) chosen[k] = !!(m.style || {})[k];
+    save({ style: chosen });
     sendLook();
     return e.respond({});
   }

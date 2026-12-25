@@ -16,6 +16,7 @@ jobs:
       - run: node ../tests/location.js
       - run: node ../tests/archived.js
       - run: node ../tests/photos.js
+      - run: node ../tests/style.js
       - name: Set it up as the README says
         run: |
           ./quick-reply setup 127.0.0.1

@@ -8,13 +8,24 @@ typedef struct {
   GColor back, fore, dim, bubble;
   GColor accent, on_accent, accent_text;
   GColor good, on_good, bad, on_bad;  // For what worked and what didn't.
+  GColor chosen;  // The accent colour, even while a chat is in its app's.
+  int style;
 } Look;
 extern Look g_look;
 void look_init(void);
-void look_set(const char *dark, const char *accent);
+void look_set(const char *dark, const char *accent, const char *style);
+// Uses this app's colour as the accent from here on, if somebody chose that. "" goes back to their own.
+void look_for(const char *service);
+// The colour if it can be read on the background, or else that of other words.
+GColor readable(GColor color);
 GColor legible_on(GColor color);
 int brightness(GColor color);
 #define ACCENT g_look.accent
+// How chats show which app they're in. src/pkjs/index.js has the same numbers.
+#define STYLE_GROUP 1
+#define STYLE_NAME 2
+#define STYLE_ICON 4
+#define STYLE_COLOR 8
 // Without colours, everything is solid black or white, and what isn't one's own is outlined.
 #define MONO PBL_IF_COLOR_ELSE(false, true)
 
@@ -79,6 +90,9 @@ void setup_window_remove(void);
 GColor service_color(const char *service);
 // The app a conversation is in, such as "WhatsApp".
 const char *service_name(const char *service);
+// The app's icon and name, whichever `shows` has, and then the age if there is one.
+void draw_app(GContext *ctx, const char *service, const char *age, int shows, GFont font, GRect box, GTextAlignment align,
+              GColor text, GColor icon);
 
 // The app acting as a notification: it opens on the latest message and closes after.
 extern bool g_popup;

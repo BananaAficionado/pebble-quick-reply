@@ -115,9 +115,10 @@ static void draw_top(Layer *layer, GContext *ctx) {
   graphics_draw_text(ctx, g_chat.name, fonts_get_system_font(FONT_BODY_BOLD),
                      GRect(FIT(60, 8, 6), FIT(12, 1, 2), b.size.w - 2 * FIT(60, 8, 6), 30), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, NULL);
-  graphics_context_set_text_color(ctx, g_look.dim);
-  graphics_draw_text(ctx, service_name(g_chat.service), label_font(), GRect(0, FIT(37, 27, 21), b.size.w, 22),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  if (g_look.style & (STYLE_NAME | STYLE_ICON)) {
+    draw_app(ctx, g_chat.service, "", g_look.style, label_font(), GRect(0, FIT(37, 27, 21), b.size.w, 22), GTextAlignmentCenter,
+             g_look.dim, service_color(g_chat.service));
+  }
   graphics_context_set_stroke_color(ctx, MONO ? g_look.fore : g_look.bubble);
   graphics_draw_line(ctx, GPoint(0, b.size.h - 1), GPoint(b.size.w, b.size.h - 1));
 }

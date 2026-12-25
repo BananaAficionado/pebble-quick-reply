@@ -9,7 +9,7 @@
 //   described: a popup again, now saying what its photo shows
 //   thumb:    a photo's number. The picture itself comes beside it.
 //   suggest and canned: text
-//   look:     1 for dark, accent colour as a number
+//   look:     1 for dark, accent colour as a number, STYLE_ bits as a number
 #define MAX_ROWS 15
 #define MAX_FIELDS 9
 #define ID_SIZE 32
