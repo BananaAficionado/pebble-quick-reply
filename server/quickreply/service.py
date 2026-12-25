@@ -52,6 +52,9 @@ class Service:
     def stop(self):
         """For when another takes over. Lets what is under way finish."""
         self._stopped.set()
+        for c in self._connectors.values():
+            if hasattr(c, "stop"):
+                c.stop()
         self._readers.shutdown(wait=False)
         self._model.shutdown(wait=False)
         self._looker.shutdown(wait=False)
@@ -103,9 +106,13 @@ class Service:
         """Whether photos may go to the model, and it can look at them."""
         return bool(getattr(self._suggester, "pictures", False))
 
+    def _may_think(self, thread):
+        """Whether a model may see what's in a conversation. A connector can say no for all of its own."""
+        return self._suggester is not None and getattr(self._connectors[thread.service], "suggest", True)
+
     def look(self, thread, messages, only=None):
         """Has the model describe the newest photos from others, once each, or `only` the one with that ID."""
-        if not self.sees:
+        if not self.sees or not self._may_think(thread):
             return []
         held, jobs = guard.withheld(messages), []
         held |= guard.beside(messages, held)
@@ -238,7 +245,7 @@ class Service:
             self._model.submit(getattr(self._suggester, "ahead", self._suggester), "Sam", [Message("rehearsal", t, 0) for t in text.split("|")], None, False)
 
     def _wants_reply(self, thread):
-        return (self._suggester is not None and thread.can_reply and not thread.last_me
+        return (self._may_think(thread) and thread.can_reply and not thread.last_me
                 and (thread.id, thread.last_id) not in self._answered)
 
     def suggestions(self, thread, wait=None):

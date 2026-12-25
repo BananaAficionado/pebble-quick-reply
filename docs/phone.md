@@ -39,6 +39,7 @@ On your computer, go to **Accounts**. Each one is tested before it's saved.
 |---|---|
 | **iMessage** | A Mac that stays on, with BlueBubbles. See [Set up iMessage](imessage.md) |
 | **Gmail** | An [app password](https://myaccount.google.com/apppasswords), not your normal one. Turn on 2-step verification first |
+| **Slack** | A small Slack app of your own, which the page fills in for you. See [Set up Slack](slack.md) |
 | **WhatsApp, Messenger** | The [server version](server.md#whatsapp-and-messenger). Read the risks there first |
 
 ## 4. Open it when a message arrives
@@ -51,7 +52,8 @@ A shortcut on the iPhone opens Quick Reply on the watch each time a message arri
 
 1. Open Quick Reply on the watch once. Then open Apple's **Shortcuts** app on the iPhone.
 2. Tap **+**, then **Edit** if it asks what the shortcut should do.
-3. Tap **Automation**, then **Notification**, and choose your messaging apps under **App**.
+3. Tap **Automation**, then **Notification**, and choose your messaging apps under **App**, with Slack if you
+   connected it.
 4. Search for **Launch Watch App on Watch**, add it and choose **Quick Reply**.
 
 **Make it run silently**
@@ -82,6 +84,14 @@ Contains** to a single space, choose **Run Immediately** and turn **Notify When 
 - **Nothing opens:** check that **Automation** is on in the same place, and that the messaging app may send notifications in the
   iPhone's Settings.
 - **Only works unlocked:** check **Allow Running When Locked**.
+
+</details>
+<details>
+<summary><b>It opens for some Slack messages, but not others</b></summary>
+
+- **Nothing opens:** Slack may not notify the iPhone while you're using it on a computer. Its notification settings decide that.
+- **It opens, but the message isn't there:** Quick Reply leaves out channel posts that don't mention you. If Slack notifies you about
+  those as well, choose only direct messages, mentions and threads in Slack's settings.
 
 </details>
 

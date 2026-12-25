@@ -17,7 +17,7 @@ HOW TO SET IT UP
 4. Make the iPhone shortcut that opens the app when a message arrives. The settings page shows how.
 
 WORKS WITH
-iMessage, WhatsApp, Messenger and Gmail. This is an early version, and replying is still being tested on each. WhatsApp and Messenger need the server version, and have no official way to do this: it's against Meta's terms, and your account could be locked or banned. Read the guide first.
+iMessage, WhatsApp, Messenger, Slack and Gmail. This is an early version, and replying is still being tested on each. Slack is new and not yet tried with a real account. WhatsApp and Messenger need the server version, and have no official way to do this: it's against Meta's terms, and your account could be locked or banned. Read the guide first.
 
 PRIVATE
 Everything between phone and computer is encrypted. Your messages aren't stored; the optional WhatsApp and Messenger add-on keeps them for 7 days.
@@ -26,4 +26,4 @@ SUGGESTED REPLIES are optional. They come from an AI model on your own computer,
 
 ON ANDROID you don't need this. The Pebble app can already reply there.
 
-Open source, MIT licence. Not made or endorsed by Pebble, Apple or Meta.
+Open source, MIT licence. Not made or endorsed by Pebble, Apple, Meta or Slack.

@@ -37,6 +37,9 @@ def connectors(env, folder=None):
     if env.get("BLUEBUBBLES_URL") and env.get("BLUEBUBBLES_PASSWORD"):
         from .imessage import IMessage
         out.append(IMessage(env["BLUEBUBBLES_URL"], env["BLUEBUBBLES_PASSWORD"], env.get("QR_FILTERED") == "1"))
+    if env.get("SLACK_APP_TOKEN") and env.get("SLACK_USER_TOKEN"):
+        from .slack import Slack, kept
+        out.append(Slack(env["SLACK_APP_TOKEN"], env["SLACK_USER_TOKEN"], kept(folder), env.get("QR_SLACK_AI") == "1"))
     for name in ("whatsapp", "messenger"):
         if env.get("QR_MATRIX_URL") and env.get("QR_" + name.upper()) == "1":
             from .matrix import Archive, Chats
@@ -116,8 +119,9 @@ class Host:
         """Puts the settings into effect. Raises ValueError, changing nothing, if they can't be."""
         env = self.settings.all()
         channel = Channel(env.get("QR_KEY", "").strip().lower())
-        service = Service(connectors(env, self.settings.folder) + [self.trial], suggester(env, self.phone_place, self.stats, self.note), listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"),
-                          int(env.get("QR_POLL_SECONDS") or 60))
+        # The connectors come last: one that keeps a connection open must not be left behind if the rest can't be used.
+        model, canned, pause = suggester(env, self.phone_place, self.stats, self.note), listed(env.get("QR_CANNED") or DEFAULT_CANNED, "|"), int(env.get("QR_POLL_SECONDS") or 60)
+        service = Service(connectors(env, self.settings.folder) + [self.trial], model, canned, pause)
         with self._lock:
             old, self.service, self.channel = self.service, service, channel
             self._models_at = 0

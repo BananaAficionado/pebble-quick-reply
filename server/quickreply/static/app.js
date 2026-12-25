@@ -180,6 +180,30 @@ function chat(name, title, about) {
     !a.ready ? (state.desktop ? el('p', null, 'This needs the server version, which runs in Docker. ', out(GUIDE + 'server.md', 'See how'), '. This computer can be the server.')
       : el('p', null, 'On the server, run ', el('code', null, './quick-reply chats'), ' to add this.')) : a.on ? el('.row', null, action('Disconnect', 'danger', async () => { if (await sure('Disconnect ' + title + '?', 'Disconnect')) changed(await call('chat_remove', { name }), 'Disconnected.'); }, error)) : panel, error);
 }
+// Slack: an app of your own, made from a manifest that says what it may do, and the two tokens it gives you.
+function slack() {
+  const a = state.accounts.slack, error = problem(), kept = a.saved && 'Saved. Leave empty to keep it';
+  const user = field('User OAuth Token', { type: 'password', autocomplete: 'new-password', placeholder: kept || 'xoxp-…' });
+  const listen = field('App-Level Token', { type: 'password', autocomplete: 'new-password', placeholder: kept || 'xapp-…' });
+  const make = out('https://api.slack.com/apps?new_app=1', 'Make the Slack app'), b = (text) => el('b', null, text);
+  // Slack fills the app in from its own address, which holds the whole manifest.
+  fetch('/slack-manifest.json').then((r) => r.json()).then((m) => { make.href += '&manifest_json=' + encodeURIComponent(JSON.stringify(m)); }).catch(() => {});
+  const steps = el('ol.steps', null,
+    el('li', null, make, '. Sign in if it asks, choose your workspace, then press ', b('Next'), ' and ', b('Create'), '.'),
+    el('li', null, 'Open ', b('Install App'), ', press ', b('Install to Workspace'), ', then ', b('Allow'), '. Copy the ', b('User OAuth Token'), '.'),
+    el('li', null, 'Open ', b('Basic Information'), '. Under ', b('App-Level Tokens'), ', press ', b('Generate Token and Scopes'), ', name it anything, add ', b('connections:write'), ' and press ', b('Generate'), '. Copy that token.'),
+    el('li', null, 'Paste both here.'));
+  const companies = [...new Set([state.ai.kind, state.ai.fallback.kind].map((k) => (state.ai.providers[k] || {}).company).filter(Boolean))].join(' and ');
+  const suggest = el('input', { type: 'checkbox', checked: a.suggest, onchange: async (e) => {
+    try { changed(await call('slack_suggestions', { on: e.target.checked }), 'Saved.'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message); }
+  } });
+  return card('Slack', 'Direct messages, mentions and threads you’re in', accountStatus(a), a.connecting ? el('p', null, 'Connecting. This page will update.') : a.on && !a.ok ? el('p.error', null, 'Can’t connect: ' + a.error + '.') : null,
+    a.on ? el('details', null, el('summary', null, 'How to get the tokens'), steps) : steps, user.node, listen.node, error,
+    el('.row', null, action(a.saved ? 'Test and save' : 'Test and connect', 'main', async () => changed(await call('save_slack', { user: user.input.value, app: listen.input.value }), 'Saved.'), error),
+      a.saved && action('Disconnect', 'danger', async () => { if (await sure('Disconnect Slack? Its saved tokens are deleted.', 'Disconnect')) changed(await call('remove_slack'), 'Disconnected.'); }, error)),
+    el('p.dim.small', null, a.on ? '' : 'Some workspaces need an administrator to approve the app. ', out(GUIDE + 'slack.md', 'What it shows, and where a reply goes'), '.'),
+    a.on && el('label.check', null, suggest, el('span', null, 'Suggest replies to Slack messages', el('div.dim.small', null, 'Until you turn this on, no AI model sees anything from Slack. ' + (companies ? 'Once it’s on, the Slack messages you open go to ' + companies + ', and photos too if you’ve allowed those. Check that your workplace allows it.' : 'With a model on your own computer, they stay there. With a company’s model, they go to that company.')))));
+}
 // Only the cookies that were asked for leave the browser, from whatever way they were copied.
 function pickCookies(text, fields) {
   const out = {};
@@ -255,7 +279,7 @@ function opening() {
       ['Install Quick Reply on the watch and open it once. Then open Apple’s ', 'Shortcuts', ' app on the iPhone.'],
       ['Tap ', '+', '. If it asks what the shortcut should do, tap ', 'Edit', ' at the top right.'],
       ['In the list of actions, tap ', 'Automation', ', then ', 'Notification', '.'],
-      ['Tap ', 'App', ' and choose a messaging app, then tap ', '+', ' to add the others. You don’t need a filter.'],
+      ['Tap ', 'App', ' and choose a messaging app, then tap ', '+', ' to add the others, such as WhatsApp or Slack. You don’t need a filter.'],
       ['Tap the search bar at the bottom, search for ', 'Launch Watch App', ' and add ', 'Launch Watch App on Watch', ', from Pebble.'],
       ['Tap ', 'Watch App', ' in that action and choose ', 'Quick Reply', '.'])),
     part('Make it run silently', steps(
@@ -399,6 +423,7 @@ const pages = {
               el('span', null, 'Show chats that Messages filters', el('div.dim.small', null, 'Such as verification codes, deliveries and unknown senders. They stay in Messages either way.')))]),
         account('gmail', 'Gmail', 'Your primary inbox', ['Gmail address', 'you@gmail.com', 'email'], 'App password',
           el('p.dim.small', null, 'Not your Google password. Turn on 2-step verification, then make one at myaccount.google.com/apppasswords.'))],
+      slack(),
       [chat('whatsapp', 'WhatsApp', 'As a linked device, like WhatsApp Web'), chat('messenger', 'Messenger', 'As one more place you’re signed in')],
       card('Demo conversations', 'Made-up people, to try the watch app safely', state.demo ? pill('On', 'warn') : pill('Off'),
         el('.row', null, action(state.demo ? 'Turn off' : 'Turn on', '', async () => changed(await call('demo', { on: !state.demo }), state.demo ? 'Demo off.' : 'Demo on.')),
@@ -571,7 +596,7 @@ function aiCard(spare) {
         toast(found.length + ' found. Clear the Model box to see them.');
         model.input.focus();
       }, error)),
-      el('.warning', null, el('b', null, 'Your messages leave your own computers.'), el('p.small', null, (spare ? 'When the main model fails on one that you’ve opened, it and the few before it go to ' : 'Each time one opens on the watch, it and the few before it go to ') + p.company + '. Names of the people are left out, but not what they wrote. Messages that look like they hold a password or code are left out, but it can’t spot every one.'),
+      el('.warning', null, el('b', null, 'Your messages leave your own computers.'), el('p.small', null, (spare ? 'When the main model fails on one that you’ve opened, it and the few before it go to ' : 'Each time one opens on the watch, it and the few before it go to ') + p.company + '. Names of the people are left out, but not what they wrote. Messages that look like they hold a password or code are left out, but it can’t spot every one.' + (state.accounts.slack.suggest ? ' Slack is included, as you chose under Accounts.' : '')),
         el('label.check', null, agree, el('span', null, 'I understand')), both ? el('p.dim.small', null, ai.facts ? 'What your calendar and the weather say goes too, as you chose for the main model.' : 'What your calendar and the weather say stays here, as you chose for the main model.')
           : el('label.check', null, facts, el('span', null, 'Also send what my calendar and the weather say', el('div.dim.small', null, 'Only when a message is about them, and only busy or free, or the time of an event it names.' + (!spare && ai.providers[ai.fallback.kind] ? ' Counts for your fallback model too.' : '')))),
         el('label.check', null, photos, el('span', null, 'Also send photos people send me', el('div.dim.small', null, 'The newest one in a message you open goes to ' + p.company + '. ' + (spare ? 'If the Pebble app is set to describe photos, so do those that the main model may look at and couldn’t describe.' : 'If the Pebble app is set to describe photos, so do the last 3 in a chat you open.') + ' Photos can show faces, homes, documents and codes, and nothing is hidden first. Turns itself off if the model can’t look at them.')))),
