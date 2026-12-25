@@ -112,6 +112,7 @@ const RISK = {
   whatsapp: 'WhatsApp’s terms don’t allow unofficial apps. The people who make this bridge say using it shouldn’t get you banned by itself, but nobody can promise that. New accounts and internet phone numbers are the most at risk.',
   messenger: 'Meta’s terms don’t allow unofficial apps. It may lock your Facebook account until you confirm it’s you, so turn on two-factor authentication first.',
   telegram: 'Telegram lets other apps sign in, but watches the accounts that use them and can ban one that looks automated. An account you’ve used for a while is safest. Don’t connect a new one. Its terms also limit using messages with AI, so suggested replies are off for Telegram unless you turn them on.',
+  signal: 'Signal has no official way for other apps to connect. Its terms forbid using it in ways it hasn’t authorised, and it may end anyone’s access. The bridge’s guide doesn’t mention bans, but nobody can promise there are none.',
 };
 const RISK_KEEP = ' Quick Reply only sends a reply you pick, in a conversation that already exists.';
 const WAYS = {
@@ -122,10 +123,11 @@ const ASKS = {
   'fi.mau.meta.messengerlite.email_password': 'Your usual Facebook sign-in. If you use two-factor authentication, the code comes next. It goes to Facebook through your own server, and your password isn’t kept.',
 };
 const CHATS = [['whatsapp', 'WhatsApp', 'As a linked device, like WhatsApp Web'], ['messenger', 'Messenger', 'As one more place you’re signed in'],
-  ['telegram', 'Telegram', 'As one more device']];
+  ['telegram', 'Telegram', 'As one more device'], ['signal', 'Signal', 'As a linked device, like Signal Desktop']];
 // Where each app has its scanner.
 const SCAN = {
   whatsapp: 'WhatsApp, Settings, Linked Devices, Link a Device', telegram: 'Telegram, Settings, Devices, Link Desktop Device',
+  signal: 'Signal, Settings, Linked devices, Link new device',
 };
 // Those not set up on the server yet, each with the command that adds it.
 function moreChats() {
@@ -194,7 +196,9 @@ function chat(name, title, about) {
     show(await call('chat_start', { name, way }), mine);
   }, error);
   const ways = el('div', null, el('p.small', null, RISK[name] + RISK_KEEP), el('label.check', null, agree, ' I understand, and it’s my own account'),
-    ...(name === 'whatsapp' ? [el('.row', null, begin('qr'), begin('phone'))]
+    name === 'signal' && el('p.small', null, 'Messages that disappear are deleted here when their time is up, counted from when they were sent. If Signal offers to transfer your message history, choose not to.'),
+    ...(name === 'signal' ? [el('.row', null, begin('qr'))]
+      : name === 'whatsapp' ? [el('.row', null, begin('qr'), begin('phone'))]
       : name === 'telegram' ? [el('.row', null, begin('qr'), begin('phone')), el('details', null, el('summary.small', null, 'Wrong api_id or api_hash?'), telegramApp(error))]
       : [el('.row', null, begin('messenger-lite-android')), el('details', null, el('summary.small', null, 'Password not working?'),
         el('p.small', null, 'Facebook sometimes refuses it. First look for a “Was this you?” message from Facebook, approve it, and try again. If it still won’t, a computer’s browser can do it in about five steps.'), begin('facebook'))]));

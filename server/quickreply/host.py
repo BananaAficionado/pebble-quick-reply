@@ -41,11 +41,13 @@ def connectors(env, folder=None):
     for name in added(env):
         if env.get("QR_MATRIX_URL") and env.get("QR_" + name.upper()) == "1":
             from .matrix import Archive, Chats, Sizes
-            more, kept = {}, os.path.join(folder, "chats", name, name + ".db") if folder else None
+            kept = os.path.join(folder, "chats", name, name + ".db") if folder else None
+            # Where the photos are, to delete those that disappear.
+            more = {"files": os.path.join(folder, "chats", "matrix", "media") if folder else None}
             if kept and name == "whatsapp":
                 more["archive"] = Archive(kept)
             elif name == "telegram":
-                more = {"sizes": Sizes(kept) if kept else None, "suggest": env.get("QR_TELEGRAM_AI") == "1"}
+                more.update(sizes=Sizes(kept) if kept else None, suggest=env.get("QR_TELEGRAM_AI") == "1")
             out.append(Chats(name, env["QR_MATRIX_URL"], env["QR_MATRIX_TOKEN"], env["QR_BRIDGE_SECRET"], **more))
     return out
 

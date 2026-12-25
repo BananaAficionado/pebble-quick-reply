@@ -42,12 +42,13 @@ GColor service_color(const char *service) {
   if (!strcmp(service, "whatsapp")) return GColorJaegerGreen;
   if (!strcmp(service, "messenger")) return GColorBlueMoon;
   if (!strcmp(service, "telegram")) return GColorVividCerulean;
+  if (!strcmp(service, "signal")) return GColorElectricUltramarine;
   return ACCENT;
 }
 
 const char *service_name(const char *service) {
   const char *const names[][2] = {{"imessage", "iMessage"}, {"whatsapp", "WhatsApp"}, {"messenger", "Messenger"},
-                                  {"telegram", "Telegram"},
+                                  {"telegram", "Telegram"}, {"signal", "Signal"},
                                   {"gmail", "Gmail"}, {"demo", "Demo"}, {"test", "Test"}};
   for (unsigned i = 0; i < ARRAY_LENGTH(names); i++) {
     if (!strcmp(service, names[i][0])) return names[i][1];

@@ -142,6 +142,7 @@ Each is optional. Add the ones you want by name, then connect them under **Accou
 | WhatsApp | `whatsapp` | As a linked device, with a QR code | Its terms don't allow unofficial apps. Bans are possible, most likely for new accounts |
 | Messenger | `messenger` | With your Facebook sign-in | Meta's terms don't allow unofficial apps. It may lock the account until you confirm it's you |
 | Telegram | `telegram` | As one more device, with a QR code, and [an ID you make](#telegram) | Allowed, but accounts that use other apps are watched. New ones are the most at risk |
+| Signal | `signal` | As a linked device, with a QR code | Its terms forbid use it hasn't authorised, and it may end anyone's access. The bridge's guide doesn't mention bans |
 
 `./quick-reply chats` without a name adds WhatsApp and Messenger.
 
@@ -201,6 +202,22 @@ authors [say](https://docs.mau.fi/bridges/go/telegram/authentication.html) a wel
 
 **Suggested replies are off for Telegram** until you turn them on, because its [terms](https://core.telegram.org/api/terms) limit using
 messages with AI. While they're off, no model sees its messages or photos. Quick replies and dictation still work.
+
+### Signal
+
+Quick Reply is one of your linked devices. If Signal offers to transfer your message history, choose not to.
+
+**Messages that disappear** are gone from Quick Reply when their time is up:
+
+- The time counts from when a message was sent, not from when you read it. So one with a short timer may be gone before you look, but it
+  never stays longer than in Signal.
+- They're deleted from memory, photos included, and from the message store within about 10 minutes. If the server is off at that moment, it
+  happens when it's back on.
+- A chat that's open on the watch keeps showing what it shows until you leave it. You can still answer.
+- No AI model sees them, so nothing is suggested. Quick replies and dictation still work.
+- For a photo or video that can be seen once, the watch only says that it came. Open it on your phone. Quick Reply's copy is deleted at once.
+
+The same goes for timers in the other services.
 
 ## Look after it
 

@@ -61,7 +61,7 @@ services:
   # which sign in as a linked device, and a private Matrix server that has no way to the internet.
   # "chats" is WhatsApp and Messenger together.
   matrix:
-    profiles: [chats, whatsapp, messenger, telegram]
+    profiles: [chats, whatsapp, messenger, telegram, signal]
     image: ghcr.io/element-hq/synapse:v1.167.1
     restart: unless-stopped
     user: ${QR_USER:?run ./quick-reply setup}
@@ -99,6 +99,12 @@ services:
     init: true
     entrypoint: [/bin/sh, -c, "until [ -s /data/config.yaml ]; do sleep 2; done; exec /usr/bin/mautrix-telegram -c /data/config.yaml"]
     volumes: ["./data/chats/telegram:/data"]
+  signal:
+    <<: *bridge
+    profiles: [signal]
+    image: dock.mau.dev/mautrix/signal:v26.12
+    entrypoint: [/usr/bin/mautrix-signal, -c, /data/config.yaml]
+    volumes: ["./data/chats/signal:/data"]
 
 networks:
   chats:

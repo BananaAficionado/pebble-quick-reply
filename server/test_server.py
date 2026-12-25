@@ -35,7 +35,7 @@ from PIL import Image
 
 from quickreply.__main__ import Server, handler, run, begin
 from quickreply.demo import Demo
-from quickreply import admin, chats, cloud, desktop, fallback, guard, pair, pictures, thumbs, updates
+from quickreply import admin, chats, cloud, desktop, fallback, guard, pair, pictures, suggest, thumbs, updates
 from quickreply.matrix import Archive, Bridge, Chats, Matrix, Room, Sizes
 from quickreply.fallback import Fallback
 from quickreply.gmail import Gmail, body_text
@@ -716,8 +716,16 @@ class ChatRooms(InRooms):
             self.assertEqual(before, {p: p.read_bytes() for p in before})
             self.assertEqual(settings.all(), dict(was, QR_CHATS="whatsapp,messenger,telegram"))
             matrix["app_service_config_files"].append("/data/telegram.yaml")
+            self.assertEqual(matrix["redaction_retention_period"], "1m")
             self.assertEqual(json.loads(home.read_text()), matrix)
             self.assertEqual(chats.set_up(at, settings, ["telegram"]), [])
+
+            # An older version's message store also learns to forget what disappears.
+            home.write_text(json.dumps({k: v for k, v in matrix.items() if k not in chats.FORGETTING}))
+            self.assertEqual(chats.set_up(at, settings, ["signal"]), ["signal"])
+            self.assertEqual(json.loads(home.read_text()), dict(matrix, app_service_config_files=[*matrix["app_service_config_files"], "/data/signal.yaml"]))
+            self.assertTrue(json.loads(Path(at, "signal", "config.yaml").read_text())["bridge"]["view_limited_media"])
+            self.assertFalse(chats.waiting(at, "signal"))
 
             added = json.loads(Path(at, "matrix", "telegram.yaml").read_text())
             self.assertNotIn(added["as_token"], "".join(map(str, before.values())))
@@ -739,6 +747,81 @@ class ChatRooms(InRooms):
                 self.assertIn("Nothing was changed", chats.main(at, ["telegram"]))
                 self.assertIn("no telegrm", chats.main(at, ["telegrm"]))
             self.assertEqual(before, {p: p.read_bytes() for p in Path(folder).rglob("*") if p.is_file()})
+
+
+class Disappearing(InRooms):
+    def setUp(self):
+        super().setUp()
+        self.now = 1700000000
+        for where in ("matrix", "service"):
+            patch = mock.patch("quickreply.%s.time.time" % where, lambda: self.now)
+            patch.start()
+            self.addCleanup(patch.stop)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.matrix._files = folder.name
+        self.photo = Path(folder.name, "local_content", "ab", "cd", "efgh")
+        self.photo.parent.mkdir(parents=True)
+        self.photo.write_bytes(b"a photo")
+        self.chats = Chats("signal", "", "", "", self.matrix, self.bridge)
+        self.take(state=[self.state("m.bridge", "x", {"bridgebot": "@signalbot:quickreply.local", "channel": {"id": "1"}})])
+        self.service = Service([self.chats])
+        self.addCleanup(self.service.stop)
+
+    @staticmethod
+    def after(seconds):
+        return {"com.beeper.disappearing_timer": {"type": "after_read", "timer": seconds * 1000}}
+
+    def shown(self):
+        self.service.refresh()
+        return [t.preview for t in self.service.threads()[0]]
+
+    def test_gone_everywhere_when_its_time_is_up(self):
+        self.take(self.said("$1", "Stays"), self.said("$2", "Goes", **self.after(60)),
+                  self.said("$3", "p.jpg", kind="m.image", url="mxc://quickreply.local/abcdefgh", **self.after(60)))
+        thread, = self.service.threads()[0]
+        self.assertEqual([m.text for m in self.service.messages(thread)], ["Stays", "Goes", "[Photo]"])
+        self.now += 61
+        self.assertEqual(self.shown(), ["Stays"])
+        self.assertEqual([m.text for m in self.service.messages(thread)], ["Stays"])
+        self.assertNotIn("Goes", repr((self.service._latest, self.service._known)))
+        for one in self.matrix._expired():
+            self.assertEqual(one[1], "@signalbot:quickreply.local")  # Anyone else would delete it for everybody.
+            self.matrix._erase(*one)
+        self.assertFalse(self.photo.exists())
+        self.assertEqual(self.matrix._expired(), [])
+
+    def test_an_open_chat_can_still_be_answered(self):
+        self.take(self.said("$1", "Goes", **self.after(60)))
+        thread, = self.service.threads()[0]
+        self.service.messages(thread)
+        self.now += 61
+        self.assertEqual(self.shown(), [])
+        still = self.service.thread(thread.id)
+        self.assertEqual((still.name, still.preview), ("Sam Lee", ""))
+        self.chats.send(still, "Yes")
+
+    def test_mine_and_changed_ones_go_too(self):
+        self.take(self.said("$0", "Stays"), state=[self.state("com.beeper.disappearing_timer", "", self.after(60)["com.beeper.disappearing_timer"])])
+        self.take(self.said("$1", "From the watch", "@me:quickreply.local"), self.said("$2", "Helo", **self.after(60)),
+                  self.said("$3", "* Hello", **{"m.relates_to": {"rel_type": "m.replace", "event_id": "$2"}, "m.new_content": {"body": "Hello"}}))
+        self.assertEqual(self.shown(), ["Hello"])
+        self.now += 61
+        self.assertEqual(self.shown(), ["Stays"])
+        self.assertEqual({event_id for _, _, event_id, _ in self.matrix._expired()}, {"$1", "$2", "$3"})
+
+    def test_what_can_be_seen_once_is_not_shown(self):
+        self.take(self.said("$1", "p.jpg", kind="m.image", url="mxc://quickreply.local/abcdefgh", **{"com.beeper.view_limited": {"type": "count", "count": 1}}))
+        thread, = self.service.threads()[0]
+        self.assertEqual((thread.preview, self.service.messages(thread)[0].picture), ("[View-once photo]", None))
+        self.assertEqual(self.matrix._rooms[self.ROOM].unseen, ["mxc://quickreply.local/abcdefgh"])
+        self.matrix._remove(["mxc://quickreply.local/abcdefgh", "mxc://elsewhere/abcdefgh", "mxc://quickreply.local/../../etc"])
+        self.assertFalse(self.photo.exists())
+
+    def test_no_model_sees_them(self):
+        why = {}
+        self.assertIsNone(suggest.waiting_for([Message("1", "Lunch?", self.now, until=self.now + 60)], why))
+        self.assertIsNotNone(suggest.waiting_for([Message("1", "Lunch?", self.now)], why))
 
 
 class CrowdedRooms(InRooms):

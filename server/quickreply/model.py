@@ -38,6 +38,7 @@ class Message:
     me: bool = False
     who: str = ""
     picture: Optional[Callable] = field(default=None, repr=False, compare=False)  # Fetches the photo, if there is one.
+    until: float = 0  # When it disappears, if it does. Nothing may keep it past then.
 
 
 @dataclass
@@ -53,6 +54,7 @@ class Thread:
     unread: bool = False
     can_reply: bool = True
     group: bool = False
+    until: float = 0  # When its last message disappears, if it does.
     archived: bool = False  # Put away on the service. Listed only for a phone that asks.
     extra: dict = field(default_factory=dict)
 

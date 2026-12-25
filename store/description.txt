@@ -17,7 +17,7 @@ HOW TO SET IT UP
 4. Make the iPhone shortcut that opens the app when a message arrives. The settings page shows how.
 
 WORKS WITH
-iMessage, Gmail, WhatsApp, Messenger and Telegram. This is an early version, and replying is still being tested on each. All but iMessage and Gmail need the server version, and your account with them could be locked or banned: WhatsApp and Messenger don't allow unofficial apps. Read the guide first.
+iMessage, Gmail, WhatsApp, Messenger, Telegram and Signal. This is an early version, and replying is still being tested on each. All but iMessage and Gmail need the server version, and your account with them could be locked or banned: WhatsApp and Messenger don't allow unofficial apps. Read the guide first.
 
 PRIVATE
 Everything between phone and computer is encrypted. Your messages aren't stored; the optional chat services, such as WhatsApp, keep them for 7 days.

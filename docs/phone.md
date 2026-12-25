@@ -39,7 +39,7 @@ On your computer, go to **Accounts**. Each one is tested before it's saved.
 |---|---|
 | **iMessage** | A Mac that stays on, with BlueBubbles. See [Set up iMessage](imessage.md) |
 | **Gmail** | An [app password](https://myaccount.google.com/apppasswords), not your normal one. Turn on 2-step verification first |
-| **WhatsApp, Messenger, Telegram** | The [server version](server.md#chat-services). Read the risks there first |
+| **WhatsApp, Messenger, Telegram, Signal** | The [server version](server.md#chat-services). Read the risks there first |
 
 ## 4. Open it when a message arrives
 

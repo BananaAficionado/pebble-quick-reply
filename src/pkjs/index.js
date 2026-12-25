@@ -7,7 +7,7 @@ var UNREACHABLE = "Can't reach your computer. Is it awake, and Tailscale on?";
 var UNREACHABLE_ONLINE = "Can't reach your computer. In the Pebble app, allow Quick Reply its address.";
 var ROW = '\x1e', FIELD = '\x1f';
 var MAX_BYTES = 6000;
-var NAMES = { imessage: 'iMessage', gmail: 'Gmail', whatsapp: 'WhatsApp', messenger: 'Messenger', telegram: 'Telegram', demo: 'Demo', test: 'Test' };
+var NAMES = { imessage: 'iMessage', gmail: 'Gmail', whatsapp: 'WhatsApp', messenger: 'Messenger', telegram: 'Telegram', signal: 'Signal', demo: 'Demo', test: 'Test' };
 
 // A value cut off half-written counts as none.
 function stored(name, otherwise) {

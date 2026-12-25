@@ -34,7 +34,7 @@ Then, for all of them:
 
 > [!TIP]
 > **Which should I choose?** The computer has to be on and awake for the watch to reach it. If you have one that always is, use that. A
-> server also adds WhatsApp, Messenger and Telegram.
+> server also adds WhatsApp, Messenger, Telegram and Signal.
 
 > [!IMPORTANT]
 > **On Android you don't need this.** Android lets the Pebble app use a notification's Reply button, so replies and dictation already work
@@ -79,7 +79,7 @@ An early version. It works with the demo conversations it starts with.
 | iMessage | Connects to a real account; replying is still being tested. Needs an always-on Mac with [BlueBubbles](docs/imessage.md) |
 | Gmail | Built, not yet tried with a real account |
 | WhatsApp, Messenger | Server only. Both connect to a real account; replying is still being tested. Against Meta's terms: read [the risks](docs/server.md#chat-services) |
-| Telegram | Server only. New: not yet tried with a real account. Read [the risks](docs/server.md#chat-services) |
+| Telegram, Signal | Server only. New: not yet tried with a real account. Read [the risks](docs/server.md#chat-services) |
 | Pebble 2 Duo | New. Tried in the emulator, not yet on a real watch |
 | Mac app | New. Tried on a Mac with Apple Silicon |
 | Windows and Linux apps | New. Built and tested automatically, but not yet used on real computers |

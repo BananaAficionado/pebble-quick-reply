@@ -4,8 +4,11 @@ A busy place, such as a channel or a big group, would fill the watch's short lis
 or answers me is shown, as one conversation. In code that's called crowded.
 """
 
+import contextlib
 import json
+import os
 import re
+import shutil
 import sqlite3
 import threading
 import time
@@ -22,9 +25,12 @@ from .pictures import LONGEST, MOST_BYTES
 
 KEEP_MESSAGES = 20
 CATCH_UP = 50  # How many of each room's messages to look through for a mention.
+KEEP_SECONDS = 7 * 86400  # The same as KEEP in chats.py.
 CROWD = 20  # A group with more people than this is busy enough to be crowded.
 MEDIA = {"m.image": "[Photo]", "m.video": "[Video]", "m.audio": "[Voice message]", "m.file": "[File]", "m.location": "[Location]"}
 STATUS = "com.beeper.message_send_status"
+TIMER = "com.beeper.disappearing_timer"
+ONCE = "com.beeper.view_limited"  # On a photo or video that its sender lets you see once, or for a moment.
 CONNECTING = "it's still connecting"
 MISSING = "the %s bridge isn't running"
 
@@ -74,6 +80,9 @@ class Room:
         self.people = {}
         self.power = {}
         self.since = 0  # When the bridge made this room.
+        self.timer = {}  # How long messages last here, if they disappear.
+        self.timers = {}  # Those that do: event ID: (when, its photos and files).
+        self.unseen = []  # Photos and files that can only be seen once, to delete without showing them.
         self.events = OrderedDict()  # Event ID: Message.
         self.asked = OrderedDict()  # Those that mention or answer me, and my own.
         self.mentions = 0  # How many of those are unread.
@@ -89,6 +98,8 @@ class Room:
                 self.hidden = bool(channel.get("com.beeper.message_request") or channel.get("com.beeper.user_blocked"))
             elif kind == "m.room.create":
                 self.since = int(event.get("origin_server_ts", 0) / 1000)
+            elif kind == TIMER:
+                self.timer = content
             elif kind == "m.room.name":
                 self.name = str(content.get("name") or "")
             elif kind == "m.room.power_levels":
@@ -99,10 +110,12 @@ class Room:
                     self.people[who] = str(content.get("displayname") or "")
             return
         if kind == "m.room.redaction":
-            for kept in (self.events, self.asked):
-                kept.pop(event.get("redacts") or content.get("redacts"), None)
-        elif kind == "m.room.message" and not self._bot(event["sender"]):
+            self.drop(event.get("redacts") or content.get("redacts"))
+        elif kind == "m.room.message" and content and not self._bot(event["sender"]):
             relation = content.get("m.relates_to") or {}
+            self.time(event)
+            if 0 < self._until(event) <= time.time():
+                return
             if relation.get("rel_type") == "m.replace":
                 old = self.events.get(relation.get("event_id")) or self.asked.get(relation.get("event_id"))
                 if old:
@@ -116,14 +129,39 @@ class Room:
                 while len(kept) > KEEP_MESSAGES:
                     kept.popitem(last=False)
 
+    def _until(self, event):
+        """When a message disappears, or 0. It's counted from when it was sent, as nobody says when it's read on the watch."""
+        content = event["content"]
+        about = content.get("m.relates_to") or {}
+        if about.get("rel_type") == "m.replace" and about.get("event_id") in self.timers:
+            return self.timers[about["event_id"]][0]
+        # What's sent from here, or changed later, only goes by the conversation's own timer.
+        timer = content.get(TIMER) or (self.timer if event["sender"] == ME or about.get("rel_type") == "m.replace" else {})
+        return (event["origin_server_ts"] + timer["timer"]) / 1000 if timer.get("timer") else 0
+
+    def time(self, event):
+        """Notes when to delete a message, and its photo or file, from the message store. It deletes the longest lasting by itself."""
+        until, content = self._until(event), event["content"]
+        files = [a for a in (content.get("url"), (content.get("info") or {}).get("thumbnail_url")) if a]
+        if ONCE in content:
+            self.unseen += files
+        if 0 < until < event["origin_server_ts"] / 1000 + KEEP_SECONDS:
+            self.timers.setdefault(event["event_id"], (until, files))
+
+    def drop(self, event_id):
+        for kept in (self.events, self.asked):
+            kept.pop(event_id, None)
+
     def _message(self, event):
         me = event["sender"] == ME
         who = "" if me else (self.people.get(event["sender"]) or "").split(" ")[0]
-        return Message(event["event_id"], self._text(event["content"]), int(event["origin_server_ts"] / 1000), me, who, self._picture(event["content"]))
+        return Message(event["event_id"], self._text(event["content"]), int(event["origin_server_ts"] / 1000), me, who, self._picture(event["content"]),
+                       self._until(event))
 
     def remember(self, event):
         """A mention from before anything else that's known here."""
-        if event["type"] == "m.room.message" and event["event_id"] not in self.asked and event["content"].get("body"):
+        if event["type"] == "m.room.message" and event["event_id"] not in self.asked and event["content"].get("body") \
+                and not 0 < self._until(event) <= time.time():
             self.asked[event["event_id"]] = self._message(event)
             self.asked = OrderedDict(sorted(self.asked.items(), key=lambda kept: kept[1].ts)[-KEEP_MESSAGES:])
 
@@ -136,13 +174,15 @@ class Room:
         body, kind = str(content.get("body") or "").strip(), content.get("msgtype")
         if kind not in MEDIA:
             return body or "[Message]"
+        if ONCE in content:
+            return "[View-once %s" % MEDIA[kind][1:].lower()
         # A caption comes as the body, with the file's name beside it.
         caption = body if content.get("filename") and content["filename"] != body else ""
         return ("%s %s" % (MEDIA[kind], caption)).strip()
 
     def _picture(self, content):
         address = str(content.get("url") or "")
-        if self._fetch and content.get("msgtype") == "m.image" and re.fullmatch(r"mxc://[A-Za-z0-9.:-]+/[A-Za-z0-9_=-]+", address):
+        if self._fetch and ONCE not in content and content.get("msgtype") == "m.image" and re.fullmatch(r"mxc://[A-Za-z0-9.:-]+/[A-Za-z0-9_=-]+", address):
             return lambda: self._fetch(address)
         return None
 
@@ -172,21 +212,23 @@ class Matrix:
     _shared, _lock = {}, threading.Lock()
 
     @classmethod
-    def at(cls, url, token):
+    def at(cls, url, token, files=None):
         with cls._lock:
             if (url, token) not in cls._shared:
-                cls._shared[url, token] = cls(url, token)
+                cls._shared[url, token] = cls(url, token, files)
             return cls._shared[url, token]
 
-    def __init__(self, url, token):
+    def __init__(self, url, token, files=None):
+        self._files = files  # Where the message store keeps photos, to delete those that disappear.
         self._url, self._token = url.rstrip("/"), token
         self._rooms, self._statuses = {}, OrderedDict()
         self._changed = threading.Condition()
         self._problem = "it's still starting"
         threading.Thread(target=self._follow, daemon=True).start()
+        threading.Thread(target=self._tidy, daemon=True).start()
 
     def _call(self, method, path, body=None, patience=10, **query):
-        return ask(method, "%s/_matrix/client/v3/%s?%s" % (self._url, path, urllib.parse.urlencode(dict(query, user_id=ME))),
+        return ask(method, "%s/_matrix/client/v3/%s?%s" % (self._url, path, urllib.parse.urlencode(dict({"user_id": ME}, **query))),
                    self._token, body, patience)
 
     def _photo(self, address):
@@ -233,6 +275,77 @@ class Matrix:
                 if one["room_id"] in self._rooms:
                     self._rooms[one["room_id"]].remember(one["event"])
 
+    # Disappearing messages. A bridge deletes one only some time after it's read, so this doesn't wait for that.
+
+    def _tidy(self):
+        looked, left_over = set(), []
+        while True:
+            with self._changed:
+                rooms = [i for i, r in self._rooms.items() if (r.timer or r.timers or r.unseen) and i not in looked]
+            for room_id in rooms:
+                with contextlib.suppress(Refused, Offline, Uncertain):
+                    self._look_for_timers(room_id)
+                    looked.add(room_id)
+            left = []
+            for one in left_over + self._expired():
+                try:
+                    self._erase(*one)
+                except (Refused, Offline, Uncertain, OSError) as e:
+                    if getattr(e, "status", 0) != 404:  # Already gone.
+                        left.append(one)
+            if left and not left_over:
+                print("matrix: %d disappearing messages are still to be deleted" % len(left), flush=True)
+            left_over = left
+            with self._changed:
+                unseen = [address for r in self._rooms.values() for address in r.unseen]
+                for room in self._rooms.values():
+                    room.unseen = []
+            self._remove(unseen)
+            with self._changed:
+                soonest = min((until for r in self._rooms.values() for until, _ in r.timers.values()), default=time.time() + 60)
+                self._changed.wait(min(max(soonest - time.time(), 0.2), 60))
+            if left_over:
+                time.sleep(5)
+
+    def _look_for_timers(self, room_id):
+        """Finds those from before this started, back to the oldest that the message store still has."""
+        path, only = "rooms/%s/messages" % urllib.parse.quote(room_id, safe=""), json.dumps({"types": ["m.room.message"]})
+        page = {}
+        for _ in range(50):
+            page = self._call("GET", path, dir="b", limit=100, filter=only, **({"from": page["end"]} if page else {}))
+            with self._changed:
+                room = self._rooms.get(room_id)
+                for event in page.get("chunk") or [] if room else []:
+                    if event["content"]:  # Not one that's been deleted.
+                        room.time(event)
+            if not page.get("end"):
+                break
+
+    def _expired(self):
+        """Forgets those whose time is up, and says which."""
+        now, out = time.time(), []
+        with self._changed:
+            for room_id, room in self._rooms.items():
+                for event_id in [i for i, (until, _) in room.timers.items() if until <= now]:
+                    out.append((room_id, "@%sbot:%s" % (room.bridge, DOMAIN), event_id, room.timers.pop(event_id)[1]))
+                    room.drop(event_id)
+        return out
+
+    def _erase(self, room_id, bot, event_id, files):
+        # As the bridge's own bot, which it ignores. Anyone else's would be passed on, and delete the message for everybody.
+        self._call("PUT", "rooms/%s/redact/%s/%s" % (urllib.parse.quote(room_id, safe=""), urllib.parse.quote(event_id, safe=""), uuid.uuid4()),
+                   {}, user_id=bot)
+        self._remove(files)
+
+    def _remove(self, files):
+        for address in files:
+            name = re.fullmatch(r"mxc://%s/([A-Za-z0-9_-]{5,})" % re.escape(DOMAIN), address)
+            if name and self._files:
+                at = name[1][:2], name[1][2:4], name[1][4:]
+                with contextlib.suppress(OSError):
+                    os.remove(os.path.join(self._files, "local_content", *at))
+                shutil.rmtree(os.path.join(self._files, "local_thumbnails", *at), ignore_errors=True)
+
     def _take(self, got):
         with self._changed:
             for room_id, data in (got.get("rooms", {}).get("join") or {}).items():
@@ -253,7 +366,11 @@ class Matrix:
             self._changed.notify_all()
 
     def rooms(self, bridge):
+        now = time.time()
         with self._changed:
+            for room in self._rooms.values():
+                for event_id in [i for i, (until, _) in room.timers.items() if until <= now]:
+                    room.drop(event_id)
             if self._problem:
                 self._changed.wait(3)
             if self._problem:
@@ -266,7 +383,8 @@ class Matrix:
         room_id, asked, _ = place.partition(" ")
         with self._changed:
             room = self._rooms.get(room_id)
-            return list((room.asked if asked else room.events).values()) if room else []
+            kept = list((room.asked if asked else room.events).values()) if room else []
+        return [m for m in kept if not 0 < m.until <= time.time()]
 
     def send(self, place, text, title, wait=25):
         room_id, asked, _ = place.partition(" ")
@@ -404,9 +522,9 @@ class Archive:
 class Chats:
     """One service's conversations. Only ever answers in them: it can't start one."""
 
-    def __init__(self, name, url, token, secret, matrix=None, bridge=None, archive=None, sizes=None, suggest=True):
+    def __init__(self, name, url, token, secret, matrix=None, bridge=None, archive=None, sizes=None, suggest=True, files=None):
         self.name, self._title = name, BRIDGES[name]["title"]
-        self._matrix = matrix or Matrix.at(url, token)
+        self._matrix = matrix or Matrix.at(url, token, files)
         self._bridge = bridge or Bridge(name, secret)
         self._archive, self._sizes = archive, sizes
         self.suggest = suggest  # Whether a model may see any of it.
@@ -431,9 +549,11 @@ class Chats:
             if room.crowded(self._sizes.of(room_id) if self._sizes else 0):
                 out += self._mentions(room_id, room, linked)
                 continue
-            m = next(reversed(room.events.values()))
+            m = next(reversed(room.events.values()), None)
+            if m is None:  # Its last message disappeared just now.
+                continue
             out.append(Thread(self.name, room_id, room.title, m.text, m.ts, m.id, m.me, m.who, unread=room.unread > 0 and not m.me and m.ts >= linked,
-                              can_reply=room.can_reply, group=len(room.others) > 1,
+                              can_reply=room.can_reply, group=len(room.others) > 1, until=m.until,
                               archived=bool(self._archive) and room.chat in self._archive))
         out.sort(key=lambda t: -t.ts)
         # Counted apart, so archived ones don't take the place of others.
@@ -441,13 +561,14 @@ class Chats:
 
     def _mentions(self, room_id, room, linked):
         """A crowded room's conversation, once somebody has asked me something there."""
-        who = next((m.who for m in reversed(room.asked.values()) if not m.me), None)
+        asked = list(room.asked.values())
+        who = next((m.who for m in reversed(asked) if not m.me), None)
         if who is None:
             return []
-        m = next(reversed(room.asked.values()))
+        m = asked[-1]
         # The place comes first: the watch leaves out a sender's name that the title already starts with.
         return [Thread(self.name, room_id + " ", " \u00b7 ".join(filter(None, (room.title, who))), m.text, m.ts, m.id, m.me, m.who,
-                       unread=room.mentions > 0 and not m.me and m.ts >= linked, can_reply=room.can_reply, group=True)]
+                       unread=room.mentions > 0 and not m.me and m.ts >= linked, can_reply=room.can_reply, group=True, until=m.until)]
 
     def messages(self, thread):
         return self._matrix.messages(thread.raw_id)[-10:]

@@ -1,4 +1,5 @@
-"""Spots messages that look like they hold a password or a code, so they don't go to a model.
+"""Spots messages that look like they hold a password or a code, so they don't go to a model. Nor do those that
+disappear, as a model's owner may keep what it's asked for longer.
 
 It only knows words and shapes, so it misses some and stops some that are harmless. Say so wherever it's described.
 """
@@ -39,6 +40,8 @@ def withheld(messages):
     out, since = set(), NEXT + 1
     for m in messages:
         text = m.text.strip()
+        if m.until:
+            out.add(m.id)
         if secret(text):
             out.add(m.id)
             since = 0

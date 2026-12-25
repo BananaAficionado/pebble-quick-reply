@@ -32,8 +32,14 @@ BRIDGES = {
     # Telegram wants an ID and hash of your own, which the page asks for. The bridge waits for them: see finish().
     "telegram": {"title": "Telegram", "port": 29317, "waits": True, "network": {
         "device_info": {"device_model": "Quick Reply"},  # What Telegram lists it as, under Devices.
-        "animated_sticker": {"target": "disable"}}},
+        "animated_sticker": {"target": "disable"}}, "bridge": {"view_limited_media": True}},
+    "signal": {"title": "Signal", "port": 29328, "network": {
+        "device_name": "Quick Reply",  # What Signal lists it as, under Linked devices.
+        "displayname_template": '{{or .ContactName .ProfileName .PhoneNumber "Unknown"}}',
+        "number_in_topic": False}, "bridge": {"view_limited_media": True}},  # Marks what may be seen once, so it isn't shown.
 }
+# A deleted or disappearing message goes from the disk too, within minutes, and isn't copied to an index for searching.
+FORGETTING = {"redaction_retention_period": "1m", "enable_search": False}
 FIRST = ("whatsapp", "messenger")  # What there was before any could be chosen, and what you get without choosing.
 
 
@@ -98,8 +104,8 @@ def set_up(folder, settings, names=FIRST):
             ["^@%sbot%s$" % (name, server), "^@%s_.*%s$" % (name, server)], True))
         config(os.path.join(folder, name, "waiting.json" if b.get("waits") else "config.yaml"), {
             "network": b["network"],
-            "bridge": {"personal_filtering_spaces": False, "private_chat_portal_meta": True, "bridge_matrix_leave": False,
-                       "permissions": {ME: "admin"}},
+            "bridge": dict({"personal_filtering_spaces": False, "private_chat_portal_meta": True, "bridge_matrix_leave": False,
+                            "permissions": {ME: "admin"}}, **b.get("bridge", {})),
             "database": {"type": "sqlite3-fk-wal", "uri": "file:/data/%s.db?_txlock=immediate" % name},
             "homeserver": {"address": MATRIX, "domain": DOMAIN},
             "appservice": {"address": "http://%s:%d" % (name, b["port"]), "hostname": "0.0.0.0", "port": b["port"], "id": name,
@@ -114,6 +120,7 @@ def set_up(folder, settings, names=FIRST):
         })
     known = matrix["app_service_config_files"]
     known += [f for f in ("/data/%s.yaml" % name for name in names) if f not in known]
+    matrix.update(FORGETTING)
     config(home, matrix)
     settings.save({"QR_MATRIX_URL": env.get("QR_MATRIX_URL") or MATRIX, "QR_MATRIX_TOKEN": me_token, "QR_BRIDGE_SECRET": manage,
                    "QR_CHATS": ",".join(before + names)})

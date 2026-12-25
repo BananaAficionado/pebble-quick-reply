@@ -5,6 +5,7 @@ import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
+from dataclasses import replace
 
 from . import guard
 from .model import Message, Offline, Uncertain, told
@@ -37,6 +38,7 @@ class Service:
         self._looker = ThreadPoolExecutor(2)
         self._descriptions = OrderedDict()  # What photos show. In memory only, as messages are.
         self._thumbs, self._shrinking = OrderedDict(), threading.Lock()
+        self._seen = OrderedDict()  # Conversations that were looked at, so one can be answered after what it said has disappeared.
         self._latest = {}  # The last message of each conversation that was read, which can say more than the list does.
         self._stopped = threading.Event()
         self.errors = {}  # What is wrong with each connector that isn't answering.
@@ -57,7 +59,16 @@ class Service:
         self._looker.shutdown(wait=False)
         self._opened.shutdown(wait=False)
 
+    def _forget(self):
+        """Drops what's kept of messages that have disappeared."""
+        with self._lock:
+            now = time.time()
+            self._latest = {chat: m for chat, m in self._latest.items() if not 0 < m.until <= now}
+            if any(0 < t.until <= now for t in self._known.values()):
+                self._known, self._listed_at = {}, 0
+
     def threads(self, max_age=10):
+        self._forget()
         with self._lock:
             fresh = time.monotonic() - self._listed_at < max_age and self._listed_at
         if not fresh:
@@ -87,13 +98,20 @@ class Service:
             with self._lock:
                 thread = self._known.get(thread_id)
         if thread is None:
+            thread = self._seen.get(thread_id)
+        if thread is None:
             raise KeyError(thread_id)
         return thread
 
     def messages(self, thread):
         messages = self._connectors[thread.service].messages(thread)
-        if messages:
-            self._latest[thread.id] = messages[-1]
+        with self._lock:
+            if thread.until:
+                self._seen[thread.id] = replace(thread, preview="", until=0)
+                while len(self._seen) > 20:
+                    self._seen.popitem(last=False)
+            if messages:
+                self._latest[thread.id] = messages[-1]
         return messages
 
     # Photos, for a watch that wants to be told what they show
@@ -133,7 +151,10 @@ class Service:
             if key not in self._thumbs:
                 message = next((m for m in self.messages(thread) if m.id == message_id and m.picture), None)
                 try:
-                    self._thumbs[key] = thumbnail(message.picture(), width, height) if message else b""
+                    small = thumbnail(message.picture(), width, height) if message else b""
+                    if message and message.until:
+                        return small
+                    self._thumbs[key] = small
                 except Exception as e:  # Not what it says, as that can hold an address with a password.
                     print("thumbnail: %s" % type(e).__name__, flush=True)
                     return b""
