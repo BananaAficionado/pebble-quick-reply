@@ -14,8 +14,8 @@ keywords:
   - messages
   - imessage
   - self-hosted
-lib_version: 2.3.24
-lib_version_hash: e7d267a3d06a268abd65e89f72f8b1d71bf4e958056a96bf69de145786bbdf06
+lib_version: 2.4.1
+lib_version_hash: 4471bea8d35eb3001e1e468c82141351625994568452421f0bddb05a945a9a32
 maintainers:
   - email: dev@truenas.com
     name: truenas
