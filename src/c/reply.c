@@ -355,8 +355,13 @@ static void finish(void *unused) {
   s_close_timer = NULL;
   if (g_popup) {
     window_stack_remove(s_menu_window, false);
-    if (popup_next()) window_stack_pop(true);
-    else popup_close(true);
+    if (!popup_waiting()) {
+      popup_close(true);
+      return;
+    }
+    popup_end_chat();
+    window_stack_pop(true);
+    popup_next();  // After that, as it may open a chat on top.
     return;
   }
   // Back to the inbox, where the conversation now shows the reply.
@@ -428,7 +433,7 @@ static void confirm_clicks(void *context) {
   window_single_click_subscribe(BUTTON_ID_SELECT, on_send);
 }
 
-static void confirm_appear(Window *window) { taps_start(on_tap); }
+static void confirm_appear(Window *window) { taps_start(on_tap, NULL); }
 static void confirm_disappear(Window *window) { taps_stop(); }
 
 static void confirm_load(Window *window) {

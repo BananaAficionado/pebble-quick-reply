@@ -3,6 +3,7 @@
 #define KEY_DARK 1
 #define KEY_ACCENT 2
 #define KEY_STYLE 3
+#define KEY_CLOSES 4
 
 Look g_look;
 static bool s_dark;
@@ -46,16 +47,19 @@ void look_init(void) {
   g_look.chosen = GColorCobaltBlue;
   if (persist_exists(KEY_ACCENT)) g_look.chosen.argb = persist_read_int(KEY_ACCENT);
   g_look.style = persist_exists(KEY_STYLE) ? persist_read_int(KEY_STYLE) : STYLE_NAME;
+  g_look.closes = persist_exists(KEY_CLOSES) ? persist_read_int(KEY_CLOSES) : 15;
   s_dark = persist_read_bool(KEY_DARK);
   work_out();
 }
 
-void look_set(const char *dark, const char *accent, const char *style) {
+void look_set(const char *dark, const char *accent, const char *style, const char *closes) {
   s_dark = dark[0] == '1';
   g_look.chosen = GColorFromHEX(atoi(accent));
   g_look.style = atoi(style);
+  g_look.closes = atoi(closes);
   persist_write_bool(KEY_DARK, s_dark);
   persist_write_int(KEY_ACCENT, g_look.chosen.argb);
   persist_write_int(KEY_STYLE, g_look.style);
+  persist_write_int(KEY_CLOSES, g_look.closes);
   work_out();
 }

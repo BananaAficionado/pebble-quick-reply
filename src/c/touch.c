@@ -7,6 +7,7 @@
 #define SETTLED_MS 150
 
 static void (*s_on_tap)(GPoint at);
+static void (*s_on_down)(void);
 static GPoint s_down;
 static uint64_t s_down_at;
 static int s_last_y;
@@ -30,6 +31,7 @@ static void on_touch(const TouchEvent *event, void *context) {
   if (event->type == TouchEvent_Touchdown) {
     s_down = at;
     s_down_at = now_ms();
+    if (s_on_down) s_on_down();
     // A finger that stops moving text isn't asking for anything else.
     s_possible = !event->non_navigational && s_down_at - s_moved_at > SETTLED_MS;
     return;
@@ -41,8 +43,9 @@ static void on_touch(const TouchEvent *event, void *context) {
   }
 }
 
-void taps_start(void (*on_tap)(GPoint at)) {
+void taps_start(void (*on_tap)(GPoint at), void (*on_down)(void)) {
   s_on_tap = on_tap;
+  s_on_down = on_down;
   s_possible = false;
   touch_service_subscribe(on_touch, NULL);
 }
@@ -51,6 +54,6 @@ void taps_stop(void) { touch_service_unsubscribe(); }
 
 #else  // Buttons do everything.
 void taps_scrolled(ScrollLayer *scroll, void *context) {}
-void taps_start(void (*on_tap)(GPoint at)) {}
+void taps_start(void (*on_tap)(GPoint at), void (*on_down)(void)) {}
 void taps_stop(void) {}
 #endif

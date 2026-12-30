@@ -15,7 +15,8 @@
   p, ol { margin: 0 0 12px; } ol, ul { padding-left: 24px; } ul { margin: 0; } li { margin-bottom: 8px; } ol > li::marker { font-weight: 700; color: var(--blue); }
   section > :last-child { margin-bottom: 0; } .dim { color: var(--dim); font-size: 15px; } a { color: var(--blue); } code { font-size: 15px; }
   label { display: block; margin-bottom: 6px; font-weight: 600; }
-  input { width: 100%; padding: 12px; font: inherit; color: inherit; background: var(--page); border: 1px solid var(--edge); border-radius: 6px; }
+  h3 label { margin: 0; font-weight: inherit; } select { margin-bottom: 8px; }
+  input, select { width: 100%; padding: 12px; font: inherit; color: inherit; background: var(--page); border: 1px solid var(--edge); border-radius: 6px; }
   input[type=checkbox], input[type=radio] { width: 22px; height: 22px; margin: 0 8px 0 0; vertical-align: -5px; accent-color: var(--blue); }
   button, .button { display: block; width: 100%; margin: 12px 0 0; padding: 13px; font: inherit; font-weight: 600; text-align: center; text-decoration: none; color: var(--on-blue); background: var(--blue); border: 0; border-radius: 6px; }
   button:disabled { opacity: .45; } .button { margin: 4px 0 12px; } :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
@@ -61,6 +62,26 @@
   <p class="dim">A made-up message, to try the watch. Your answer isn’t sent to anyone.</p>
   <button id="test" disabled>Send a test</button>
   <p id="tested" class="dim" role="status"></p>
+</section>
+<section>
+  <h2>New messages</h2>
+  <p class="dim">What happens when a message opens on the watch by itself.</p>
+  <h3>What it shows</h3>
+  <label><input name="alert" type="radio" value="full" disabled> The whole message</label>
+  <p class="dim">You can answer it straight away.</p>
+  <label><input name="alert" type="radio" value="notice" disabled> Only who it’s from</label>
+  <p class="dim">Such as “Sam Lee sent you a message”. Press select or tap to read it.</p>
+  <p class="dim">If there are several you haven’t read from the same person or group, the conversation opens at the first of them.</p>
+  <h3><label for="closes">Close it if you don’t touch the watch</label></h3>
+  <select id="closes" disabled>
+    <option value="5">After 5 seconds</option>
+    <option value="10">After 10 seconds</option>
+    <option value="15">After 15 seconds</option>
+    <option value="20">After 20 seconds</option>
+    <option value="30">After 30 seconds</option>
+    <option value="0">Never: stay on screen</option>
+  </select>
+  <p class="dim">It goes back to your watch face, and the message stays unread. Any button or tap keeps it open.</p>
 </section>
 <section>
   <h2>Messaging apps</h2>
@@ -213,6 +234,9 @@
   });
   $('dark').onchange = sendLook;
   $('archived').onchange = function () { Pebble.sendMessage('pkjs', { type: 'archived', on: $('archived').checked }); };
+  var alerts = [].slice.call(document.getElementsByName('alert'));
+  alerts.forEach(function (r) { r.onchange = function () { Pebble.sendMessage('pkjs', { type: 'alert', mode: r.value }); }; });
+  $('closes').onchange = function () { Pebble.sendMessage('pkjs', { type: 'closes', seconds: Number($('closes').value) }); };
   var styles = [].slice.call(document.getElementsByName('style'));
   styles.forEach(function (box) {
     box.onchange = function () {
@@ -279,6 +303,9 @@
       [].forEach.call(document.getElementsByClassName('coloured'), function (part) { part.hidden = !!s.mono; });
       $('archived').checked = !!s.archived;
       $('archived').disabled = false;
+      alerts.forEach(function (r) { r.checked = r.value === s.alert; r.disabled = false; });
+      $('closes').value = String(s.closes);
+      $('closes').disabled = false;
       modes.forEach(function (r) { r.checked = r.value === s.photoMode; r.disabled = false; });
       styles.forEach(function (b) { b.checked = !!(s.style || {})[b.value]; b.disabled = false; });
       var used = s.used || order, own = (s.order || []).filter(function (app) { return used.indexOf(app) >= 0; });

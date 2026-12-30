@@ -10,10 +10,11 @@ typedef struct {
   GColor good, on_good, bad, on_bad;  // For what worked and what didn't.
   GColor chosen;  // The accent colour, even while a chat is in its app's.
   int style;
+  int closes;  // Seconds until a message nobody touches goes away, or 0 for never.
 } Look;
 extern Look g_look;
 void look_init(void);
-void look_set(const char *dark, const char *accent, const char *style);
+void look_set(const char *dark, const char *accent, const char *style, const char *closes);
 // Uses this app's colour as the accent from here on, if somebody chose that. "" goes back to their own.
 void look_for(const char *service);
 // The colour if it can be read on the background, or else that of other words.
@@ -35,6 +36,7 @@ typedef struct {
   char name[64];
   char service[16];
   bool can_reply;
+  int unread;  // Opens at the first of these, if they don't all fit.
 } Chat;
 
 extern Chat g_chat;
@@ -70,9 +72,11 @@ void wait_layer_destroy(Layer *layer);
 
 void chat_window_push(void);
 void chat_window_remove(void);
+void chat_window_refresh(void);
 void chat_window_messages(const char *data, const char *error);
 void chat_window_thumb(void);
 bool chat_window_shows(const char *id);
+bool chat_window_on_top(void);
 
 void reply_window_push(void);
 void reply_window_update(void);
@@ -104,4 +108,15 @@ void popup_window_described(const char *data);
 void popup_window_thumb(void);
 // Shows the next message underneath, if there is one.
 bool popup_next(void);
+bool popup_waiting(void);
+// Closes the chat that a popup opened, without leaving the popup.
+void popup_end_chat(void);
 void popup_close(bool replied);
+// Somebody touched the watch: they've read what's showing, and it no longer closes so soon. Does nothing for a chat from the list.
+void popup_touched(void);
+// Somebody is answering, so it no longer closes by itself at all.
+void popup_hold(void);
+// Leaves a chat that opened by itself, for the next message or the watchface.
+void popup_leave_chat(void);
+// The chat last read in a popup that then closed, for the phone to pass on, or "".
+const char *popup_last_read(void);

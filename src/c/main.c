@@ -16,7 +16,7 @@ static AppTimer *s_ready_timer;
 static bool s_open_newest;
 // The list in order, and where each section of it starts. Without groups there is one section.
 static uint8_t s_order[MAX_ROWS], s_start[MAX_ROWS + 1], s_sections;
-static char s_apps[MAX_FIELDS][12];  // The order somebody chose for the groups, or empty.
+static char s_apps[9][12];  // The order somebody chose for the groups, or empty.
 bool g_popup;
 
 static void show_status(const char *text, bool failed) {
@@ -135,6 +135,7 @@ static void open_chat(const char **t) {
   snprintf(g_chat.name, sizeof(g_chat.name), "%s", t[2]);
   snprintf(g_chat.service, sizeof(g_chat.service), "%s", t[1]);
   g_chat.can_reply = t[6][0] == '1';
+  g_chat.unread = 0;
   look_for(g_chat.service);
   chat_window_push();
 }
@@ -180,14 +181,14 @@ static void on_message(const char *cmd, uint32_t seq, const char *id, const char
     if (s_ready_timer) app_timer_cancel(s_ready_timer);
     s_ready_timer = NULL;
     setup_window_remove();
-    if (g_popup) comm_request("newest", "", NULL);
-    else inbox_refresh();
+    if (g_popup) comm_request("newest", "", popup_last_read());
+    else comm_request("threads", "", popup_last_read());
   } else if (!strcmp(cmd, "setup")) {
     setup_window_push();
   } else if (!strcmp(cmd, "look")) {
     static Table look;
     table_parse(&look, data);
-    if (look.count) look_set(look.cell[0][0], look.cell[0][1], look.cell[0][2]);
+    if (look.count) look_set(look.cell[0][0], look.cell[0][1], look.cell[0][2], look.cell[0][3]);
     for (unsigned i = 0; i < ARRAY_LENGTH(s_apps); i++) snprintf(s_apps[i], sizeof(s_apps[i]), "%s", look.cell[1][i]);
     table_free(&look);
     apply_look();

@@ -95,6 +95,27 @@ Contains** to a single space, choose **Run Immediately** and turn **Notify When 
 
 </details>
 
+## 5. Choose how messages open
+
+In the **Pebble app**, open Quick Reply's **settings** and look under **New messages**:
+
+- **What it shows:** the whole message, or only who it's from, such as "Sam Lee sent you a message". Press select or tap to read it.
+- **Close it if you don't touch the watch:** after 5, 10, 15, 20 or 30 seconds, or never. It starts at 15. The message stays unread.
+
+If there are several you haven't read from the same person or group, the conversation opens at the first of them. This needs the same
+version of Quick Reply on your computer; an older one shows only the latest message.
+
+<details>
+<summary><b>Prefer the watch's own notifications?</b></summary>
+
+Quick Reply can't add a Reply button to those, as Pebble doesn't let apps do that. But you can use both:
+
+1. In the Pebble app, open **Notifications** and leave your messaging apps on. Skip the shortcut above, or turn its **Automation** off.
+2. On the watch, set a **Quick Launch** button to Quick Reply. After a notification, close it and hold that button: the newest
+   conversation opens, ready to answer.
+
+</details>
+
 ## Next
 
 - [Choose an AI model](models.md) to have replies suggested.

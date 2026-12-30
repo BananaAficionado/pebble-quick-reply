@@ -31,6 +31,7 @@ class Service:
         self._sent = OrderedDict()
         self._answered = set()  # A sent email isn't in the inbox, so Gmail can't tell us.
         self._read = {}  # What had been said in each conversation when a watch last opened it.
+        self._read_to = {}  # And which message that was, as what was said last can also be a reaction.
         self._readers = ThreadPoolExecutor(12)  # One for each service, so that none waits for another.
         self._model = ThreadPoolExecutor(1)
         self._opened = ThreadPoolExecutor(2)  # For opened messages when there's a fallback, so none waits behind another.
@@ -184,8 +185,21 @@ class Service:
             return text.replace("\n", " \u00b7 ")
         return ("You: " if last.me else "") + text
 
-    def mark_read(self, thread):
-        self._read[thread.id] = thread.last_id
+    def mark_read(self, thread, message="", key=""):
+        """Read on the watch, up to `message`. The `key` is from when it was shown, as more may have been said since."""
+        if key in ("", thread.key):
+            self._read[thread.id] = thread.last_id
+        if message:
+            self._read_to[thread.id] = message
+
+    def waiting(self, thread, messages):
+        """How many of a conversation's latest messages nobody has read or answered. The newest always counts."""
+        count = 0
+        for m in reversed(messages):
+            if m.me or m.read or m.id == self._read_to.get(thread.id):
+                break
+            count += 1
+        return max(1, min(count, thread.waiting or count))
 
     def unread(self, thread):
         return thread.unread and self._read.get(thread.id) != thread.last_id and (thread.id, thread.last_id) not in self._answered
@@ -225,11 +239,12 @@ class Service:
             threads, _ = self.threads(max_age=0.2)
             for t in threads:
                 if (archived or not t.archived) and not t.last_me and t.key not in seen and time.time() - t.ts < fresh_seconds:
-                    message = next((m for m in reversed(self.messages(t)) if not m.me), None)
+                    messages = self.messages(t)
+                    message = next((m for m in reversed(messages) if not m.me), None)
                     if message:
                         if self._wants_reply(t):
                             self._job(t)  # Started now, to be ready when Reply is pressed.
-                        return t, message
+                        return replace(t, waiting=self.waiting(t, messages)), message
             pause = next(pauses, 3)
             if time.monotonic() + pause > until:
                 return None, None
@@ -293,6 +308,9 @@ class Service:
             self._connectors[thread.service].send(thread, text)
             entry["result"] = ("sent", "")
             self._answered.add((thread.id, thread.last_id))
+            with self._lock:
+                last = self._latest.get(thread.id)
+            self.mark_read(thread, last.id if last else "")
         except Offline as e:
             entry["result"] = ("failed", str(e))
         except Exception as e:

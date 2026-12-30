@@ -86,7 +86,7 @@ class IMessage:
         me = bool(m.get("isFromMe"))
         return Message(m["guid"], text, int((m.get("dateCreated") or 0) / 1000), me,
                        "" if me or not handle else self._name(handle).split()[0],
-                       (lambda: self._photo(photos[-1])) if photos else None)
+                       (lambda: self._photo(photos[-1])) if photos else None, read=not me and bool(m.get("dateRead")))
 
     def threads(self):
         # BlueBubbles sorts only within each page, so every page is needed to find the latest chats.

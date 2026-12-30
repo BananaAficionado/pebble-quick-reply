@@ -21,6 +21,7 @@ from collections import OrderedDict
 from concurrent.futures import wait
 from unittest import mock
 from zoneinfo import ZoneInfo
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 import urllib.error
 import urllib.request
@@ -516,6 +517,49 @@ class Reading(unittest.TestCase):
             service.arrive()
         self.assertTrue(unread()[first], "a new message should show again")
 
+    def test_counts_what_nobody_has_read(self):
+        service, seen = Service([Demo()]), []
+
+        def newest(**more):
+            thread = run(service, {"op": "newest", "seen": seen, **more})[1]["thread"]
+            seen.append(thread["key"])
+            return thread
+
+        def sam(text):
+            """Sam says something, and nobody else does."""
+            demo = service._connectors["demo"]
+            demo._arriving = iter([("sam", text)])
+            service.arrive()
+
+        first = newest()  # Sam's last two, as I answered the ones before.
+        self.assertEqual((first["name"], first["waiting"], first["group"]), ("Sam Lee", 2, False))
+        sam("Hello?")
+        second = newest()
+        self.assertEqual(second["waiting"], 3, "seeing one isn't reading it")
+        run(service, {"op": "messages", "id": second["id"], "peek": True})
+        sam("Anyone?")
+        third = newest()
+        self.assertEqual(third["waiting"], 4, "nor is a chat that opened by itself")
+        sam("Never mind")
+        # The phone says which one was read, which is no longer the last.
+        self.assertEqual(run(service, {"op": "read", "read": [{"id": third["id"], "message": third["message"], "key": third["key"]}]}), (200, {}))
+        fourth = newest()
+        self.assertEqual((fourth["waiting"], fourth["unread"]), (1, True))
+        sam("Bye")
+        fifth = newest(read=[{"id": fourth["id"], "message": fourth["message"], "key": fourth["key"]}, {"id": "gone"}])
+        self.assertEqual(fifth["waiting"], 1, "should hear of it as the app opens too")
+        run(service, {"op": "reply", "id": fifth["id"], "text": "Hi", "nonce": "n"})
+        sam("There you are")
+        self.assertEqual(newest()["waiting"], 1)
+
+    def test_what_was_read_elsewhere_is_not_counted(self):
+        service = Service([])
+        said = [Message(str(i), "Hi", i, read=i == 1) for i in range(5)]
+        thread = Thread("imessage", "a", "Sam", "Hi", 4, "4")
+        self.assertEqual(service.waiting(thread, said), 3)
+        self.assertEqual(service.waiting(replace(thread, waiting=2), said), 2, "the service may know better")
+        self.assertEqual(service.waiting(thread, said + [Message("5", "Ok", 5, True)]), 1)
+
     def test_a_tuned_model_gets_only_the_chat(self):
         seen = []
         server, url = serve(fake({("GET", "/api/version"): {}, ("POST", "/api/chat"): {
@@ -650,7 +694,16 @@ class ChatRooms(InRooms):
         self.assertFalse(self.chats.threads()[0].unread)
         self.take(dict(self.said("$2", "New"), origin_server_ts=1000 * 1700000200))
         self.matrix._rooms[self.ROOM].unread = 2
-        self.assertTrue(self.chats.threads()[0].unread)
+        thread = self.chats.threads()[0]
+        self.assertTrue(thread.unread)
+        service, said = Service([]), self.chats.messages(thread)
+        self.assertEqual((len(said), service.waiting(thread, said)), (2, 1), "nor counted")
+        self.take(dict(self.said("$2b", "More"), origin_server_ts=1000 * 1700000210))
+        for unread, waiting in ((3, 2), (1, 1), (0, 1)):  # None are left once they've been read on the phone.
+            self.matrix._rooms[self.ROOM].unread = unread
+            thread = self.chats.threads()[0]
+            self.assertEqual(service.waiting(thread, self.chats.messages(thread)), waiting)
+        self.matrix._rooms[self.ROOM].unread = 3
         # Someone new writes, and the bridge makes a room for it a moment later.
         self.ROOM = "!new:quickreply.local"
         self.take(dict(self.said("$3", "Hello"), origin_server_ts=1000 * 1700000300),

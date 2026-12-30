@@ -46,6 +46,8 @@ Then, for all of them:
 - **Suggests replies that fit.** An AI model reads the message and offers three. It can run on your own computer, or come from Claude,
   ChatGPT, Gemini, Cloudflare and others, with a second model for when the first one fails. It's optional.
 - **Takes dictation**, using the watch's own.
+- **Opens your way.** A new message shows in full, or only who it's from until you ask. If you don't touch the watch, it goes back to
+  your watch face after 5 to 30 seconds, or stays. Several unread messages open as a conversation.
 - **Shows photos** as a small picture, or as a description from an AI model that can look at them. Both are off until you choose one.
   The black and white Pebble 2 Duo has descriptions only. [More](docs/models.md#photos)
 - **Sorts chats your way.** Group them by messaging app, in the order you like, and tell apps apart by name, icon or colour.

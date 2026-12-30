@@ -31,6 +31,14 @@ def run(service, request):
     # The phone's own settings.
     op, archived, describe = request.get("op"), request.get("archived") is True, request.get("describe") is True
     try:
+        # What was read on the watch since the phone last asked for anything.
+        for item in request.get("read") or []:
+            try:
+                service.mark_read(service.thread(str(item.get("id"))), str(item.get("message") or ""), str(item.get("key") or "?"))
+            except KeyError:
+                pass  # It's gone, as a test message is once the watch app has closed.
+        if op == "read":
+            return 200, {}
         if op == "threads":
             threads, offline = service.threads()
             return 200, {"offline": offline, "canned": service.canned, "photos": service.sees,
@@ -49,12 +57,13 @@ def run(service, request):
             if not words["note"] and thread.group and message.who:
                 words["text"] = "%s: %s" % (message.who, message.text)
             return 200, {"canned": service.canned, "photos": service.sees, "thread": dict(
-                row(service, thread, describe), **words, who=message.who, message=message.id, photo=bool(message.picture), describing=looking)}
+                row(service, thread, describe), **words, who=message.who, group=thread.group, waiting=thread.waiting, message=message.id, photo=bool(message.picture), describing=looking)}
         thread = service.thread(str(request.get("id")))
         if op in ("messages", "described"):
             messages, looking = service.messages(thread), []
-            if op == "messages":
-                service.mark_read(thread)
+            # One that opened by itself hasn't been read until somebody touches the watch.
+            if op == "messages" and request.get("peek") is not True:
+                service.mark_read(thread, messages[-1].id if messages else "")
             if describe:
                 looking = service.look(thread, messages)
             if op == "described":

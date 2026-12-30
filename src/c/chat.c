@@ -138,13 +138,26 @@ void draw_select_hint(Layer *layer, GContext *ctx) {
 }
 
 static void open_reply(void) {
-  if (g_chat.can_reply && s_messages.count) reply_window_push();
+  if (!g_chat.can_reply || !s_messages.count) return;
+  popup_hold();
+  reply_window_push();
 }
 
-static void on_select(ClickRecognizerRef recognizer, void *context) { open_reply(); }
+static void on_select(ClickRecognizerRef recognizer, void *context) {
+  popup_touched();
+  open_reply();
+}
+
+static void on_button(ClickRecognizerRef recognizer, void *context) { popup_touched(); }
+static void on_back(ClickRecognizerRef recognizer, void *context) { popup_leave_chat(); }
 
 static void click_config(void *context) {
   window_single_click_subscribe(BUTTON_ID_SELECT, on_select);
+  if (!g_popup) return;
+  // Beside the scrolling, which has these buttons already.
+  window_raw_click_subscribe(BUTTON_ID_UP, on_button, NULL, NULL);
+  window_raw_click_subscribe(BUTTON_ID_DOWN, on_button, NULL, NULL);
+  window_single_click_subscribe(BUTTON_ID_BACK, on_back);
 }
 
 // Whether somebody has scrolled up to read, and so should stay where they are when a photo's details arrive.
@@ -153,15 +166,27 @@ static bool scrolled_up(void) {
   return s_messages.count && scroll_layer_get_content_offset(s_scroll).y > seen - scroll_layer_get_content_size(s_scroll).h + GAP;
 }
 
+// Where the first unread message is at the top, or the end if there's less than a screenful of them.
+static int first_unread(void) {
+  int end = layer_get_bounds(scroll_layer_get_layer(s_scroll)).size.h - scroll_layer_get_content_size(s_scroll).h;
+  int first = s_messages.count - g_chat.unread;
+  if (first <= 0) return g_chat.unread ? 0 : end;
+  if (first >= s_messages.count) return end;
+  int top = s_note[first].size.h ? s_note[first].origin.y : s_bubble[first].origin.y;
+  int offset = TOP - top + (s_label[first] ? 20 : 0);
+  return offset > end ? offset : end;
+}
+
 static void show_messages(bool stay) {
   GPoint offset = scroll_layer_get_content_offset(s_scroll);
   lay_out();
   layer_mark_dirty(s_content);
-  // Opens on the newest message.
-  scroll_layer_set_content_offset(s_scroll, stay ? offset : GPoint(0, -scroll_layer_get_content_size(s_scroll).h), false);
+  scroll_layer_set_content_offset(s_scroll, stay ? offset : GPoint(0, first_unread()), false);
 }
 
 bool chat_window_shows(const char *id) { return s_window && !strcmp(id, g_chat.id); }
+
+bool chat_window_on_top(void) { return s_window && window_stack_get_top_window() == s_window; }
 
 void chat_window_thumb(void) {
   if (s_window && s_messages.count) show_messages(scrolled_up());
@@ -182,7 +207,7 @@ void chat_window_messages(const char *data, const char *error) {
 }
 
 static void on_tap(GPoint at) { open_reply(); }
-static void appear(Window *window) { taps_start(on_tap); }
+static void appear(Window *window) { taps_start(on_tap, popup_touched); }
 static void disappear(Window *window) { taps_stop(); }
 
 static void load(Window *window) {
@@ -236,10 +261,13 @@ void chat_window_push(void) {
   table_free(&g_suggestions);
   thumbs_clear();
   g_suggesting = g_chat.can_reply;
-  comm_request("messages", g_chat.id, NULL);
+  chat_window_refresh();
   // Asked for now so they are ready by the time the reply menu opens.
   if (g_chat.can_reply) comm_request("suggest", g_chat.id, NULL);
 }
+
+// One that opened by itself counts as read only once somebody touches the watch.
+void chat_window_refresh(void) { comm_request("messages", g_chat.id, g_popup ? "peek" : NULL); }
 
 void chat_window_remove(void) {
   if (s_window) window_stack_remove(s_window, false);

@@ -676,8 +676,9 @@ class Chats:
             m = next(reversed(room.events.values()), None)
             if m is None:  # Its last message disappeared just now.
                 continue
+            since = sum(not e.me and e.ts >= linked for e in list(room.events.values()))
             out.append(Thread(self.name, room_id, room.title, m.text, m.ts, m.id, m.me, m.who, unread=room.unread > 0 and not m.me and m.ts >= linked,
-                              can_reply=room.can_reply, group=len(room.others) > 1, until=m.until,
+                              waiting=max(1, min(room.unread, since)), can_reply=room.can_reply, group=len(room.others) > 1, until=m.until,
                               archived=bool(self._archive) and room.chat in self._archive))
         out.sort(key=lambda t: -t.ts)
         # Counted apart, so archived ones don't take the place of others.

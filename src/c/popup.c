@@ -8,7 +8,9 @@
 #define RIGHT FIT(34, 22, 20)
 #define NAME_HEIGHT FIT(34, 34, 28)
 #define FROM_HEIGHT FIT(20, 20, 16)
-#define TIMEOUT_MS (3 * 60 * 1000)
+// For one that somebody has touched, in case they then forget it.
+#define IDLE_MS (3 * 60 * 1000)
+#define KEY_READ 5
 
 static Window *s_window;
 static ScrollLayer *s_scroll;
@@ -23,6 +25,10 @@ static char s_error[100];
 static Fx s_error_fx;
 static int s_error_in;  // Red spreads from the middle, 0 to 1000.
 static AppTimer *s_timeout;
+static bool s_notice;  // Only says who wrote, until somebody asks to see it.
+static bool s_touched, s_read;  // What was done with the message showing.
+static bool s_in_chat;  // The whole chat is open on top, as more than one message in it is unread.
+static AppTimer *s_leave_timer;
 
 // The colour covers the screen while waiting (0) and snaps up into the banner (1000).
 static Fx s_open_fx;
@@ -37,12 +43,37 @@ static void exit_unread(void *unused) {
   popup_close(false);
 }
 
-static void restart_timeout(void) {
+static void close_in(int ms) {
   if (s_timeout) app_timer_cancel(s_timeout);
-  s_timeout = app_timer_register(TIMEOUT_MS, exit_unread, NULL);
+  s_timeout = ms ? app_timer_register(ms, exit_unread, NULL) : NULL;
+}
+
+void popup_hold(void) {
+  if (s_timeout) app_timer_cancel(s_timeout);
+  s_timeout = NULL;
+}
+
+void popup_touched(void) {
+  if (!s_window) return;
+  if (!s_message.count || s_next) return;
+  s_touched = true;
+  close_in(g_look.closes ? IDLE_MS : 0);
+  if (s_notice || s_read) return;
+  s_read = true;
+  comm_request("read", g_chat.id, NULL);
+}
+
+const char *popup_last_read(void) {
+  static char id[ID_SIZE];
+  if (persist_exists(KEY_READ)) persist_read_string(KEY_READ, id, sizeof(id));
+  persist_delete(KEY_READ);
+  return id;
 }
 
 void popup_close(bool replied) {
+  s_in_chat = false;
+  // Closing leaves no time to tell the phone, so that's done when the app next opens.
+  if (s_read) persist_write_string(KEY_READ, g_chat.id);
   // Goes back to the watchface rather than the app menu, as a notification would.
   exit_reason_set(APP_EXIT_ACTION_PERFORMED_SUCCESSFULLY);
   window_stack_pop_all(replied);
@@ -65,6 +96,21 @@ static void add_waiting(const char *data, bool on_top) {
     s_waiting[s_waiting_count] = added;
   }
   s_waiting_count++;
+}
+
+static bool from_chat(const char *data, const char *id) {
+  size_t length = strlen(id);
+  return !strncmp(data, id, length) && data[length] == '\x1f';
+}
+
+// For when its whole chat is shown instead.
+static void drop_waiting(const char *id) {
+  int kept = 0;
+  for (int i = 0; i < s_waiting_count; i++) {
+    if (from_chat(s_waiting[i], id)) free(s_waiting[i]);
+    else s_waiting[kept++] = s_waiting[i];
+  }
+  s_waiting_count = kept;
 }
 
 static GFont name_font(void) { return fonts_get_system_font(FONT_NAME); }
@@ -116,12 +162,12 @@ static void draw_content(Layer *layer, GContext *ctx) {
     y += FROM_HEIGHT + fx_mix(30, 0, s_open);
     if (s_note_height) {
       y += 6;
-      draw_note(ctx, GRect(SIDE, y, width, s_note_height), m[7], thumbs_get(m[8]), g_look.bubble, TEXT_ALIGN);
+      draw_note(ctx, GRect(SIDE, y, width, s_note_height), m[7], thumbs_get(m[10]), g_look.bubble, TEXT_ALIGN);
       y += s_note_height;
     }
     graphics_context_set_text_color(ctx, g_look.fore);
     int h = s_body_height;
-    graphics_draw_text(ctx, m[3], body_font(), GRect(SIDE, y, width, h + 8), GTextOverflowModeWordWrap,
+    graphics_draw_text(ctx, m[s_notice ? 9 : 3], body_font(), GRect(SIDE, y, width, h + 8), GTextOverflowModeWordWrap,
                        TEXT_ALIGN, NULL);
   }
 
@@ -174,12 +220,17 @@ static void on_opened(void) { s_waited = 0; }
 static void measure(void) {
   GRect bounds = layer_get_bounds(window_get_root_layer(s_window));
   const char *note = s_message.cell[0][7];
-  s_note_height = note[0] ? note_height(note, thumbs_get(s_message.cell[0][8]), bounds.size.w - SIDE - RIGHT) : 0;
-  s_body_height = text_height(s_message.cell[0][3], body_font(), bounds.size.w - SIDE - RIGHT);
+  s_note_height = note[0] && !s_notice ? note_height(note, thumbs_get(s_message.cell[0][10]), bounds.size.w - SIDE - RIGHT) : 0;
+  s_body_height = text_height(s_message.cell[0][s_notice ? 9 : 3], body_font(), bounds.size.w - SIDE - RIGHT);
   int height = BANNER + 2 + NAME_HEIGHT + FROM_HEIGHT + s_note_height + 6 + s_body_height + FIT(60, 20, 18);
   if (height < bounds.size.h) height = bounds.size.h;
   layer_set_frame(s_content, GRect(0, 0, bounds.size.w, height));
   scroll_layer_set_content_size(s_scroll, GSize(bounds.size.w, height));
+}
+
+static void open_chat(void) {
+  s_in_chat = true;
+  chat_window_push();
 }
 
 static void reveal(const char *data) {
@@ -192,16 +243,27 @@ static void reveal(const char *data) {
   snprintf(g_chat.name, sizeof(g_chat.name), "%s", m[2]);
   snprintf(g_chat.service, sizeof(g_chat.service), "%s", m[1]);
   g_chat.can_reply = m[5][0] == '1';
+  g_chat.unread = atoi(m[8]);
+  s_notice = m[9][0];
+  s_touched = s_read = false;
+  bool whole_chat = g_chat.unread > 1;
   look_for(g_chat.service);
-  table_free(&g_suggestions);
-  g_suggesting = g_chat.can_reply;
-  if (g_chat.can_reply) comm_request("suggest", g_chat.id, NULL);
+  if (!whole_chat) {  // Or else the chat asks for them as it opens.
+    table_free(&g_suggestions);
+    g_suggesting = g_chat.can_reply;
+    if (g_chat.can_reply) comm_request("suggest", g_chat.id, NULL);
+  }
 
   measure();
   scroll_layer_set_content_offset(s_scroll, GPointZero, false);
-  layer_set_hidden(s_hint, !g_chat.can_reply);
-  fx_start(&s_open_fx, 520, EaseOutBack, on_open_step, on_opened);
-  restart_timeout();
+  layer_set_hidden(s_hint, !g_chat.can_reply && !s_notice);
+  if (whole_chat && !s_notice) {
+    s_open = 0;
+    open_chat();
+  } else {
+    fx_start(&s_open_fx, 520, EaseOutBack, on_open_step, on_opened);
+  }
+  close_in(g_look.closes * 1000);
   if (!quiet_time_is_active()) {
     vibes_double_pulse();
     light_enable_interaction();
@@ -216,7 +278,7 @@ static void on_covered(void) {
 }
 
 static void show(const char *data) {
-  if (!s_message.count) {
+  if (!s_message.count || !s_open) {  // Under a chat, the colour already covers the screen.
     reveal(data);
     return;
   }
@@ -235,7 +297,7 @@ void popup_window_message(const char *data, const char *error) {
     snprintf(s_error, sizeof(s_error), "%s", error);
     fx_start(&s_error_fx, 350, EaseOut, on_error_step, NULL);
     if (!quiet_time_is_active()) vibes_short_pulse();
-    restart_timeout();
+    close_in(g_look.closes ? g_look.closes * 1000 : IDLE_MS);
   } else if (!data[0]) {
     // Whatever opened us wasn't a message we can show.
     if (!s_message.count) popup_close(false);
@@ -243,11 +305,28 @@ void popup_window_message(const char *data, const char *error) {
     static Table row;
     table_parse(&row, data);
     bool older = row.count && row.cell[0][6][0] == '1';
+    bool same = row.count && s_message.count && !strcmp(row.cell[0][0], g_chat.id);
+    int unread = row.count ? atoi(row.cell[0][8]) : 0;
+    if (unread > 1) drop_waiting(row.cell[0][0]);
     table_free(&row);
-    if (older) {
+    bool at_popup = window_stack_get_top_window() == s_window && !s_next;
+    bool at_chat = s_in_chat && chat_window_shows(g_chat.id) && chat_window_on_top();
+    if (at_chat && same) {
+      // It joins the others on the screen.
+      char *added = copy(data);
+      if (!added) return;
+      free(s_current);
+      s_current = added;
+      g_chat.unread = unread;
+      s_read = false;
+      chat_window_refresh();
+      if (!s_touched) close_in(g_look.closes * 1000);
+      if (!quiet_time_is_active()) vibes_short_pulse();
+    } else if (older) {
       add_waiting(data, false);
-    } else if (window_stack_get_top_window() == s_window && !s_next) {
-      if (s_current) add_waiting(s_current, true);
+    } else if (at_popup || (at_chat && !s_touched)) {
+      if (s_current && !(same && unread > 1)) add_waiting(s_current, true);
+      popup_end_chat();
       show(data);
     } else {
       // Someone is writing a reply: don't change what they're looking at.
@@ -286,8 +365,16 @@ void popup_window_thumb(void) {
   layer_mark_dirty(s_content);
 }
 
+bool popup_waiting(void) { return s_waiting_count > 0; }
+
+void popup_end_chat(void) {
+  s_in_chat = false;
+  chat_window_remove();
+}
+
 bool popup_next(void) {
   if (!s_waiting_count) return false;
+  popup_end_chat();
   char *data = s_waiting[0];
   memmove(&s_waiting[0], &s_waiting[1], --s_waiting_count * sizeof(char *));
   show(data);
@@ -295,28 +382,76 @@ bool popup_next(void) {
   return true;
 }
 
-static void open_reply(void) {
-  if (!s_message.count || s_next || !g_chat.can_reply) return;
-  // Someone is here, so it no longer closes by itself.
-  if (s_timeout) app_timer_cancel(s_timeout);
-  s_timeout = NULL;
-  reply_window_push();
+// So that it's still open if it comes back after another one.
+static void drop_notice(char *data) {
+  for (int i = 0; i < 9 && data; i++) {
+    data = strchr(data, '\x1f');
+    if (data) data++;
+  }
+  char *end = data ? strchr(data, '\x1f') : NULL;
+  if (end) memmove(data, end, strlen(end) + 1);
 }
 
-static void on_select(ClickRecognizerRef recognizer, void *context) { open_reply(); }
+// From saying who wrote to showing what.
+static void open_message(void) {
+  s_notice = false;
+  if (s_current) drop_notice(s_current);
+  measure();
+  layer_set_hidden(s_hint, !g_chat.can_reply);
+  layer_mark_dirty(s_content);
+  if (g_chat.unread > 1) open_chat();
+}
+
+static void open_reply(void) {
+  if (!s_message.count || s_next) return;
+  if (s_notice) {
+    open_message();
+    popup_touched();
+  } else if (g_chat.can_reply) {
+    popup_touched();
+    popup_hold();
+    reply_window_push();
+  }
+}
+
+void popup_leave_chat(void) {
+  if (!s_window) return;
+  popup_touched();
+  if (!popup_next()) popup_close(false);
+}
+
+static void leave(void *unused) {
+  s_leave_timer = NULL;
+  popup_leave_chat();
+}
+
+static void on_select(ClickRecognizerRef recognizer, void *context) {
+  popup_touched();
+  open_reply();
+}
+
+static void on_button(ClickRecognizerRef recognizer, void *context) { popup_touched(); }
 
 static void on_back(ClickRecognizerRef recognizer, void *context) {
   if (s_next) return;
+  popup_touched();
   if (!popup_next()) popup_close(false);
 }
 
 static void click_config(void *context) {
   window_single_click_subscribe(BUTTON_ID_SELECT, on_select);
   window_single_click_subscribe(BUTTON_ID_BACK, on_back);
+  // Beside the scrolling, which has these buttons already.
+  window_raw_click_subscribe(BUTTON_ID_UP, on_button, NULL, NULL);
+  window_raw_click_subscribe(BUTTON_ID_DOWN, on_button, NULL, NULL);
 }
 
 static void on_tap(GPoint at) { open_reply(); }
-static void appear(Window *window) { taps_start(on_tap); }
+static void appear(Window *window) {
+  taps_start(on_tap, popup_touched);
+  // Back from the chat by a swipe. Once this is done, as windows can't be changed from here.
+  if (s_in_chat && !s_leave_timer) s_leave_timer = app_timer_register(1, leave, NULL);
+}
 static void disappear(Window *window) { taps_stop(); }
 
 static void load(Window *window) {
@@ -337,6 +472,7 @@ static void load(Window *window) {
   layer_set_hidden(s_hint, true);
   layer_add_child(root, s_hint);
   s_open = s_error_in = 0;
+  s_notice = s_touched = s_read = s_in_chat = false;
   s_error[0] = 0;
   s_since = fx_clock();
   next_frame(NULL);
@@ -345,6 +481,8 @@ static void load(Window *window) {
 static void unload(Window *window) {
   if (s_timeout) app_timer_cancel(s_timeout);
   s_timeout = NULL;
+  if (s_leave_timer) app_timer_cancel(s_leave_timer);
+  s_leave_timer = NULL;
   if (s_wait_timer) app_timer_cancel(s_wait_timer);
   s_wait_timer = NULL;
   fx_stop(&s_open_fx);

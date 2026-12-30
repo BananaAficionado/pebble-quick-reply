@@ -39,6 +39,7 @@ class Message:
     who: str = ""
     picture: Optional[Callable] = field(default=None, repr=False, compare=False)  # Fetches the photo, if there is one.
     until: float = 0  # When it disappears, if it does. Nothing may keep it past then.
+    read: bool = False  # Whether I read it on another device, if the service says.
 
 
 @dataclass
@@ -52,6 +53,7 @@ class Thread:
     last_me: bool = False
     last_who: str = ""
     unread: bool = False
+    waiting: int = 0  # How many messages are unread, at least 1, or 0 if the service doesn't count them.
     can_reply: bool = True
     group: bool = False
     until: float = 0  # When its last message disappears, if it does.

@@ -48,6 +48,14 @@ function noteUsed(threads) {
   });
   if (now.length > before.length) save({ used: now });
 }
+// What a new message looks like when it opens: "full" for all of it, or "notice" for only who it's from.
+function alertMode() { return stored('settings', {}).alert === 'notice' ? 'notice' : 'full'; }
+// How many seconds one that nobody touches stays on the watch, or 0 for as long as it takes.
+var CLOSES = [5, 10, 15, 20, 30, 0];
+function closes() {
+  var chosen = stored('settings', {}).closes;
+  return CLOSES.indexOf(chosen) >= 0 ? chosen : 15;
+}
 function styleBits() {
   var bits = 0;
   for (var k in STYLES) if (style()[k]) bits |= STYLES[k];
@@ -78,7 +86,7 @@ function heard(r) {
 }
 
 function sendLook() {
-  send({ CMD: 'look', SEQ: 0, ID: '', DATA: pack([[look().dark ? '1' : '0', String(parseInt(look().accent, 16) || 0), String(styleBits())]].concat(order().length ? [order()] : [])) });
+  send({ CMD: 'look', SEQ: 0, ID: '', DATA: pack([[look().dark ? '1' : '0', String(parseInt(look().accent, 16) || 0), String(styleBits()), String(closes())]].concat(order().length ? [order()] : [])) });
 }
 
 // Tells one opening of the app from the next, so a test message goes when the app closes.
@@ -208,19 +216,41 @@ function thumbnails(seq, id, wanted) {
 // What somebody wrote, without the note about a photo that comes before it.
 function words(m) { return m.note ? m.text.slice(m.note.length) : m.text; }
 
+// Says who wrote without saying what.
+function notice(t) {
+  if (alertMode() !== 'notice') return '';
+  // The server gives no more than the last 10.
+  if (t.waiting > 1) return (t.waiting < 10 ? t.waiting : '10 or more') + ' new messages';
+  return t.group && t.who ? clean(t.who, 20) + ' sent a message' : t.group ? 'New message' : 'Sent you a message';
+}
+
+// What the watch showed last from each chat, so that the server can be told exactly what was read.
+var shown = stored('shown', {});
+function noteShown(t) {
+  delete shown[t.id];  // So that the oldest come first.
+  shown[t.id] = { id: t.id, message: t.message, key: t.key };
+  Object.keys(shown).slice(0, -20).forEach(function (id) { delete shown[id]; });
+  localStorage.setItem('shown', JSON.stringify(shown));
+}
+// The watch says this as it opens too, as there's no time to when a button closes it.
+var toTell = [];
+function noteRead(id) { if (shown[id]) toTell.push(shown[id]); }
+
 function popupRow(t, number, m) {
   return pack([[t.id, t.service, clean(t.name, 40), clean(words(m), 700), ago(t.ts), t.canReply ? '1' : '0',
-                t.ts < newestShown ? '1' : '0', clean(m.note || '', 200), String(number)]]);
+                t.ts < newestShown ? '1' : '0', clean(m.note || '', 200), String(t.waiting || 1), notice(t), String(number)]]);
 }
 
 // Shows the latest message as a popup, then keeps watching for more while the popup is open.
 function watchForNew(seq, wait) {
-  request({ op: 'newest', seen: seen(), wait: wait, opened: !popupShown, archived: archived(), describe: describe() }, (wait + 25) * 1000, function (error, r) {
+  var read = toTell;
+  request({ op: 'newest', read: read, seen: seen(), wait: wait, opened: !popupShown, archived: archived(), describe: describe() }, (wait + 25) * 1000, function (error, r) {
     // Tailscale or the phone's network may still be waking up.
     if ((error === UNREACHABLE || error === UNREACHABLE_ONLINE) && !popupShown && ++openTries < 5) {
       return setTimeout(function () { watchForNew(seq, wait); }, 700 * openTries);
     }
     if (error) return answer('popup', seq, '', error);
+    toTell = toTell.slice(read.length);
     locate(r.locate);
     heard(r);
     var t = r.thread;
@@ -233,6 +263,7 @@ function watchForNew(seq, wait) {
     localStorage.setItem('seen', JSON.stringify(seen().concat(t.key).slice(-50)));
     if (!popupShown) sendCanned(r.canned);
     popupShown = true;
+    noteShown(t);
     var number = ++popups;
     answer('popup', seq, t.id, null, popupRow(t, number, t));
     if (t.photo && photoMode() === 'thumbnail') thumbnails(seq, t.id, [[t.message, number]]);
@@ -274,14 +305,21 @@ function needsSetup(seq) {
 }
 
 var commands = {
-  newest: function (seq) {
+  newest: function (seq, id, text) {
     if (!isPaired()) return needsSetup(seq);
+    noteRead(text);
     watching = true; watchForNew(seq, 10);
   },
-  threads: function (seq) {
+  read: function (seq, id) {
+    if (shown[id]) request({ op: 'read', read: [shown[id]] }, 15000, function () {});
+  },
+  threads: function (seq, id, text) {
     if (!isPaired()) return needsSetup(seq);
-    request({ op: 'threads', archived: archived(), describe: describe() }, 25000, function (error, r) {
+    noteRead(text);
+    var read = toTell;
+    request({ op: 'threads', read: read, archived: archived(), describe: describe() }, 25000, function (error, r) {
       if (error) return answer('threads', seq, '', error);
+      toTell = toTell.slice(read.length);
       locate(r.locate);
       heard(r);
       noteUsed(r.threads);
@@ -297,7 +335,7 @@ var commands = {
       }
     });
   },
-  messages: function (seq, id) {
+  messages: function (seq, id, text) {
     function show(messages) {
       var wanted = [];
       messages = messages.slice(-10);
@@ -309,7 +347,8 @@ var commands = {
       }), true));
       thumbnails(seq, id, wanted.reverse());
     }
-    request({ op: 'messages', id: id, describe: describe() }, 25000, function (error, r) {
+    // One that opened by itself hasn't been read until somebody touches the watch.
+    request({ op: 'messages', id: id, peek: text === 'peek', describe: describe() }, 25000, function (error, r) {
       if (error) return answer('messages', seq, id, error);
       show(r.messages);
       if (r.describing) described(id, show);
@@ -354,7 +393,7 @@ Pebble.addEventListener('configmessage', function (e) {
   var m = e.data || {};
   var s = settings();
   settingsUntil = Date.now() + 5 * 60000;
-  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look(), style: style(), order: order(), used: used(), mono: mono(), archived: archived(), photoMode: photoMode(), photos: stored('settings', {}).photos });
+  if (m.type === 'load') return e.respond({ url: s.url, paired: isPaired(), look: look(), style: style(), order: order(), used: used(), mono: mono(), archived: archived(), photoMode: photoMode(), alert: alertMode(), closes: closes(), photos: stored('settings', {}).photos });
   if (m.type === 'look') {
     save({ look: { dark: !!m.dark, accent: String(m.accent) } });
     sendLook();
@@ -376,6 +415,15 @@ Pebble.addEventListener('configmessage', function (e) {
   }
   if (m.type === 'archived') {
     save({ archived: !!m.on });
+    return e.respond({});
+  }
+  if (m.type === 'alert') {
+    save({ alert: String(m.mode) });
+    return e.respond({});
+  }
+  if (m.type === 'closes') {
+    save({ closes: Number(m.seconds) });
+    sendLook();
     return e.respond({});
   }
   if (m.type === 'photoMode') {

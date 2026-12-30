@@ -20,7 +20,7 @@ function page(data) {
   handlers.configmessage({ data: data, respond: function (r) { answer = r; } });
   return answer;
 }
-function look() { return sent.filter(function (m) { return m.CMD === 'look'; }).pop().DATA.split('\x1e')[0].split('\x1f'); }
+function look() { return sent.filter(function (m) { return m.CMD === 'look'; }).pop().DATA.split('\x1e')[0].split('\x1f').slice(0, 3); }
 function order() {
   var row = sent.filter(function (m) { return m.CMD === 'look'; }).pop().DATA.split('\x1e')[1];
   return row ? row.split('\x1f') : [];

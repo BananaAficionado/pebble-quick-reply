@@ -5,14 +5,16 @@
 //   threads:  id, service, name, preview, age, unread, can reply
 //   messages: from me, who, text, age, note about a photo, its number if a picture is coming
 //   popup:    id, service, name, text, age, can reply, older than what's showing,
-//             note about a photo, its number
+//             note about a photo, how many are unread in that chat, what to show instead of the text
+//             until somebody asks for it, the photo's number
 //   described: a popup again, now saying what its photo shows
 //   thumb:    a photo's number. The picture itself comes beside it.
 //   suggest and canned: text
-//   look:     1 for dark, accent colour as a number, STYLE_ bits as a number.
+//   look:     1 for dark, accent colour as a number, STYLE_ bits as a number, seconds until a message
+//             nobody touches closes (0 for never).
 //             A second row has the apps in the order their groups go, if somebody chose one.
 #define MAX_ROWS 15
-#define MAX_FIELDS 9  // Also how many apps can be put in order.
+#define MAX_FIELDS 11
 #define ID_SIZE 32
 
 typedef struct {

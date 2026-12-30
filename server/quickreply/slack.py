@@ -184,6 +184,7 @@ class Talk:
         self.starter = ""  # Who began the thread, unless that was me.
         self.messages = {}  # Slack's ID, which is also when it was sent: Message.
         self.unread = False
+        self.read = "0"  # The last message I had read in Slack itself.
         self.whole = False  # Whether what came before was looked up.
 
     @property
@@ -487,6 +488,7 @@ class Workspace:
         with self._changed:
             if talk.messages and read:
                 last = next(reversed(talk.messages.values()))
+                talk.read = read
                 talk.unread = not last.me and last.id > read
 
     # Names and words
@@ -583,7 +585,7 @@ class Workspace:
                 if talk.shown:
                     m = next(reversed(talk.messages.values()))
                     out.append(Thread("slack", "%s:%s" % (channel, thread) if thread else channel, talk.title(thread), m.text, m.ts, m.id, m.me, m.who,
-                                      unread=talk.unread and not m.me, can_reply=talk.place["reply"], group=talk.place["group"]))
+                                      unread=talk.unread and not m.me, waiting=max(1, sum(not o.me and o.id > talk.read for o in talk.messages.values())), can_reply=talk.place["reply"], group=talk.place["group"]))
             return sorted(out, key=lambda t: t.last_id, reverse=True)[:LISTED]
 
     def messages(self, raw_id):

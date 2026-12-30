@@ -67,7 +67,7 @@ var popup = ask('newest');
 assert.deepStrictEqual(popup.map(function (m) { return m[0]; }), ['popup', 'described']);
 assert.deepStrictEqual([popup[0][1][7], popup[1][1][7]], [PHOTO, MORE]);
 assert.deepStrictEqual([popup[0][1][3], popup[1][1][3], chat[1][1][8]], ['Look!', 'Look!', 'Look!'], 'should keep what was written apart');
-assert.strictEqual(popup[0][1][8], popup[1][1][8], 'should carry the same number');
+assert.strictEqual(popup[0][1][10], popup[1][1][10], 'should carry the same number');
 assert(!sent.some(function (m) { return m.CMD === 'thumb'; }));
 
 page({ type: 'photoMode', mode: 'thumbnail' });
@@ -78,7 +78,7 @@ chat = ask('messages', 'demo-1');
 assert.deepStrictEqual(asked, [['messages', false], ['thumbnail', undefined]], 'should not ask the model');
 assert.deepStrictEqual([thumb().length, thumb()[0].IMAGE, thumb()[0].DATA], [1, PNG, chat[0][1][5]], 'should carry the number of its message');
 popup = ask('newest');
-assert.deepStrictEqual([popup.length, thumb().length, thumb()[0].IMAGE, thumb()[0].DATA], [1, 1, PNG, popup[0][1][8]]);
+assert.deepStrictEqual([popup.length, thumb().length, thumb()[0].IMAGE, thumb()[0].DATA], [1, 1, PNG, popup[0][1][10]]);
 
 Pebble.getActiveWatchInfo = function () { return { platform: 'flint' }; };
 start();
