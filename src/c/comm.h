@@ -3,12 +3,15 @@
 
 // An answer from the phone: rows of text fields.
 //   threads:  id, service, name, preview, age, unread, can reply
-//   messages: from me, who, text, age, note about a photo, its number if a picture is coming
+//   messages: from me, who, text, age, note about a photo, the first photo's number and
+//             how many there are, such as "12/3", or "" if they aren't to be shown
 //   popup:    id, service, name, text, age, can reply, older than what's showing,
 //             note about a photo, how many are unread in that chat, what to show instead of the text
-//             until somebody asks for it, the photo's number
+//             until somebody asks for it, the photos as above. Numbered even without any, as that tells
+//             one message from another.
 //   described: a popup again, now saying what its photo shows
-//   thumb:    a photo's number. The picture itself comes beside it.
+//   thumb:    a photo's number. The picture itself comes beside it, unless there's none to be had. The watch asks for each
+//             with "photo" and its number.
 //   suggest and canned: text
 //   look:     1 for dark, accent colour as a number, STYLE_ bits as a number, seconds until a message
 //             nobody touches closes (0 for never).

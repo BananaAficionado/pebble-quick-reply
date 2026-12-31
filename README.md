@@ -48,8 +48,8 @@ Then, for all of them:
 - **Takes dictation**, using the watch's own.
 - **Opens your way.** A new message shows in full, or only who it's from until you ask. If you don't touch the watch, it goes back to
   your watch face after 5 to 30 seconds, or stays. Several unread messages open as a conversation.
-- **Shows photos** as a small picture, or as a description from an AI model that can look at them. Both are off until you choose one.
-  The black and white Pebble 2 Duo has descriptions only. [More](docs/models.md#photos)
+- **Shows photos** as a small picture, with several in one message to swipe through, or as a description from an AI model that can
+  look at them. Both are off until you choose one. The black and white Pebble 2 Duo has descriptions only. [More](docs/models.md#photos)
 - **Sorts chats your way.** Group them by messaging app, in the order you like, and tell apps apart by name, icon or colour.
 - **Keeps messages private.** Everything between phone and computer is encrypted. Messages aren't stored, except that WhatsApp and
   the other chat services, if you add them, keep the last 7 days. If you choose a cloud model, messages you open are sent to that company, and
@@ -180,7 +180,8 @@ node tests/phone.js "ADDRESS:8787#KEY"        # the phone's code against a runni
   asks for three replies that suit it. `context.py` decides whether the calendar or weather matters. That
   is code, not the model, so unrelated messages never see either.
 - **Screens.** Sizes for each watch are in `sizes.h` and at the top of each file, as `FIT(round, large, small)`.
-- **Touch.** Scrolling and swipes are the system's; `touch.c` adds the taps it leaves out.
+- **Touch.** Scrolling and swipes are the system's; `touch.c` adds the taps it leaves out, and takes over
+  while there are photos to swipe through. `photos.c` keeps those.
 - **Animations.** Raise `FX_SLOW` in `fx.h` to watch them frame by frame.
 
 **The desktop app** is a [Tauri](https://tauri.app) window and tray icon that starts the same server, made into a program that needs no Python.

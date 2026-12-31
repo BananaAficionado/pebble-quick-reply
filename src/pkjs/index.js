@@ -200,17 +200,28 @@ function fromBase64(text) {
   return out;
 }
 
-// The most room each watch has for one: see NOTE_PAD in src/c/ui.h.
+// The most room each watch has for one: see PHOTO_W in src/c/ui.h.
 var ROOM = { basalt: [100, 76], emery: [144, 110], gabbro: [160, 120] };
 function room() { return ROOM[platform()] || ROOM.basalt; }
 
-// Fetches small pictures one after another. Each wanted one is [message ID, the number the watch knows it by].
-function thumbnails(seq, id, wanted) {
-  if (!wanted.length) return;
-  request({ op: 'thumbnail', id: id, message: wanted[0][0], width: room()[0], height: room()[1] }, 30000, function (error, r) {
-    if (!error && r.png) send({ CMD: 'thumb', SEQ: seq, ID: id, DATA: String(wanted[0][1]), IMAGE: fromBase64(r.png) });
-    thumbnails(seq, id, wanted.slice(1));
-  });
+// Every message shown gets a number, and so does each photo in it: the first has the message's, the others follow. The same
+// message keeps its numbers, so that the watch can keep its photos.
+var numbered = {}, photos = {}, numbers = 0;
+var MOST_PHOTOS = 20;
+function numberOf(chat, message, count) {
+  var key = [chat, message, count].join('\n');
+  if (!numbered[key]) {
+    numbered[key] = numbers + 1;
+    numbers += Math.max(1, count);
+    for (var i = 0; i < count; i++) photos[numbered[key] + i] = { chat: chat, message: message, number: i };
+  }
+  return numbered[key];
+}
+// For the watch: the first one's number and how many there are, which is none unless they're to be shown.
+function photosOf(chat, message, m) {
+  // An older computer doesn't count them, and gives one.
+  var count = m.photo && photoMode() === 'thumbnail' ? Math.min(m.photos || 1, MOST_PHOTOS) : 0;
+  return numberOf(chat, message, count) + '/' + count;
 }
 
 // What somebody wrote, without the note about a photo that comes before it.
@@ -236,9 +247,9 @@ function noteShown(t) {
 var toTell = [];
 function noteRead(id) { if (shown[id]) toTell.push(shown[id]); }
 
-function popupRow(t, number, m) {
+function popupRow(t, m) {
   return pack([[t.id, t.service, clean(t.name, 40), clean(words(m), 700), ago(t.ts), t.canReply ? '1' : '0',
-                t.ts < newestShown ? '1' : '0', clean(m.note || '', 200), String(t.waiting || 1), notice(t), String(number)]]);
+                t.ts < newestShown ? '1' : '0', clean(m.note || '', 200), String(t.waiting || 1), notice(t), photosOf(t.id, t.message, t)]]);
 }
 
 // Shows the latest message as a popup, then keeps watching for more while the popup is open.
@@ -264,12 +275,10 @@ function watchForNew(seq, wait) {
     if (!popupShown) sendCanned(r.canned);
     popupShown = true;
     noteShown(t);
-    var number = ++popups;
-    answer('popup', seq, t.id, null, popupRow(t, number, t));
-    if (t.photo && photoMode() === 'thumbnail') thumbnails(seq, t.id, [[t.message, number]]);
+    answer('popup', seq, t.id, null, popupRow(t, t));
     if (t.describing) described(t.id, function (messages) {
       messages.forEach(function (m) {
-        if (m.id === t.message && m.text !== t.text) answer('described', seq, t.id, null, popupRow(t, number, m));
+        if (m.id === t.message && m.text !== t.text) answer('described', seq, t.id, null, popupRow(t, m));
       });
     });
     newestShown = Math.max(newestShown, t.ts);
@@ -277,7 +286,6 @@ function watchForNew(seq, wait) {
   });
 }
 var popupShown = false;
-var popups = 0;  // Numbers each one and each photo, so the watch knows which a description or picture is for.
 var watching = false;  // Opened by the phone, so new messages already come up by themselves.
 var settingsUntil = 0;
 
@@ -337,21 +345,25 @@ var commands = {
   },
   messages: function (seq, id, text) {
     function show(messages) {
-      var wanted = [];
-      messages = messages.slice(-10);
-      // The watch keeps the last 3.
-      if (photoMode() === 'thumbnail') wanted = messages.filter(function (m) { return m.photo; }).slice(-3).map(function (m) { return [m.id, ++popups]; });
-      answer('messages', seq, id, null, pack(messages.map(function (m) {
-        var mine = wanted.filter(function (w) { return w[0] === m.id; })[0];
-        return [m.me ? '1' : '0', clean(m.who, 20), clean(words(m), 500), ago(m.ts), clean(m.note || '', 200), mine ? String(mine[1]) : ''];
+      answer('messages', seq, id, null, pack(messages.slice(-10).map(function (m) {
+        return [m.me ? '1' : '0', clean(m.who, 20), clean(words(m), 500), ago(m.ts), clean(m.note || '', 200), photosOf(id, m.id, m)];
       }), true));
-      thumbnails(seq, id, wanted.reverse());
     }
     // One that opened by itself hasn't been read until somebody touches the watch.
     request({ op: 'messages', id: id, peek: text === 'peek', describe: describe() }, 25000, function (error, r) {
       if (error) return answer('messages', seq, id, error);
       show(r.messages);
       if (r.describing) described(id, show);
+    });
+  },
+  // The watch asks for each photo as it's about to be seen, by its number.
+  photo: function (seq, id, text) {
+    var photo = photos[text];
+    if (!photo) return send({ CMD: 'thumb', SEQ: seq, ID: id, DATA: String(text) });
+    request({ op: 'thumbnail', id: photo.chat, message: photo.message, number: photo.number, width: room()[0], height: room()[1] }, 30000, function (error, r) {
+      var answer = { CMD: 'thumb', SEQ: seq, ID: photo.chat, DATA: String(text) };
+      if (!error && r.png) answer.IMAGE = fromBase64(r.png);
+      send(answer);
     });
   },
   suggest: function (seq, id) {

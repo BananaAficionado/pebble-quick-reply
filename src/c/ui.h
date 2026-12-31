@@ -52,15 +52,34 @@ void draw_select_hint(Layer *layer, GContext *ctx);
 // The same, slid out past the edge by `out` pixels.
 void draw_hint(GContext *ctx, GRect bounds, GColor circle, GColor arrow, int out);
 
-// What a photo shows, outlined so that it can't be taken for what somebody wrote.
-#define NOTE_PAD 8
-// `thumb` is the photo itself, or NULL. No wider than NOTE_PAD inside the box: src/pkjs/index.js asks for that size.
-int note_height(const char *note, GBitmap *thumb, int width);
-void draw_note(GContext *ctx, GRect box, const char *note, GBitmap *thumb, GColor outline, GTextAlignment align);
+// The most room a photo has. src/pkjs/index.js asks for the same.
+#define PHOTO_W FIT(160, 144, 100)
+#define PHOTO_H FIT(120, 110, 76)
+// `changed` is called whenever they need drawing again.
+void photos_init(void (*changed)(void));
+// `photos` below is what the phone says about those in a message: the first one's number, and how many there are.
+int photos_count(const char *photos);
+bool photos_add(int number, const uint8_t *png, size_t size);
+// One that can't be had, or 0 for all that were asked for.
+void photos_missing(int number);
+void photos_clear(void);
+// Call before drawing any, so that it's known which are out of sight.
+void photos_frame(void);
+// Shows the next (1) or last (-1) one. False if there's none that way.
+bool photos_step(const char *photos, int by);
+// With a finger, by `dx` in all.
+void photos_drag(const char *photos, int dx);
+void photos_let_go(const char *photos, int dx, int speed);
 
-bool thumbs_add(const char *number, const uint8_t *png, size_t size);
-GBitmap *thumbs_get(const char *number);
-void thumbs_clear(void);
+// What a photo shows, outlined so that it can't be taken for what somebody wrote, with the photos in it under the words.
+#define NOTE_PAD 8
+GSize photos_size(const char *photos);
+GSize note_words(const char *note, int width);
+int note_height(const char *note, const char *photos, int width);
+// Where in it the photos are.
+GRect note_photos(GRect box, const char *photos);
+// `in_sight` fetches the photo showing, and `ahead` the next one too.
+void draw_note(GContext *ctx, GRect box, const char *note, const char *photos, GColor outline, GTextAlignment align, bool in_sight, bool ahead);
 
 // A speech bubble that hops from side to side while something is on its way, `ms` after it started, leaving a conversation
 // behind. As `rest` goes to 1000 it settles into the icon of a message, around `c`. Only a `busy` one has anything in it.
@@ -74,7 +93,9 @@ void chat_window_push(void);
 void chat_window_remove(void);
 void chat_window_refresh(void);
 void chat_window_messages(const char *data, const char *error);
+// Makes room for a photo that came.
 void chat_window_thumb(void);
+void chat_window_photos(void);
 bool chat_window_shows(const char *id);
 bool chat_window_on_top(void);
 
@@ -106,6 +127,7 @@ void popup_window_message(const char *data, const char *error);
 // Changes a message's words where it is, without showing it again.
 void popup_window_described(const char *data);
 void popup_window_thumb(void);
+void popup_window_photos(void);
 // Shows the next message underneath, if there is one.
 bool popup_next(void);
 bool popup_waiting(void);

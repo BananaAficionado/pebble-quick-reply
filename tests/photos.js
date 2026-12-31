@@ -10,15 +10,16 @@ secure.open = function (key, text) { return JSON.parse(text); };
 global.localStorage = { getItem: function (k) { return k in store ? store[k] : null; }, setItem: function (k, v) { store[k] = v; } };
 global.Pebble = { addEventListener: function (name, f) { handlers[name] = f; }, sendAppMessage: function (m, done) { sent.push(m); done(); } };
 var PHOTO = 'Sam sent a photo', MORE = PHOTO + ': a dog on a beach';
-function row(note) { return { id: 'm1', me: false, who: 'Sam', text: note + '\nLook!', note: note, photo: true, ts: 1 }; }
+function row(note) { return { id: 'm1', me: false, who: 'Sam', text: note + '\nLook!', note: note, photo: true, photos: count, ts: 1 }; }
+var count = 1;
 var answers = {
   threads: function () { return { threads: [], canned: [], offline: [], photos: true }; },
   newest: function (b) {
     if (opened++) return null;  // Nothing more arrives.
-    return { canned: [], photos: true, thread: { id: 'demo-1', key: 'k', service: 'demo', name: 'Sam', text: PHOTO + '\nLook!', note: PHOTO, message: 'm1', photo: true, ts: 1, canReply: true, describing: b.describe } };
+    return { canned: [], photos: true, thread: { id: 'demo-1', key: 'k', service: 'demo', name: 'Sam', text: PHOTO + '\nLook!', note: PHOTO, message: 'm1', photo: true, photos: count, ts: 1, canReply: true, describing: b.describe } };
   },
   messages: function (b) { return { messages: [row(PHOTO)], describing: b.describe }; },
-  thumbnail: function (b) { return { png: b.message === 'm1' ? 'iVBORw0KGgo=' : '' }; },
+  thumbnail: function (b) { return { png: b.message === 'm1' && b.number !== 2 ? 'iVBORw0KGgo=' : '' }; },
   described: function () { return { messages: [{ id: 'm0', text: 'Hi', ts: 0 }, row(MORE)], describing: false }; }
 };
 global.XMLHttpRequest = class {
@@ -26,7 +27,7 @@ global.XMLHttpRequest = class {
   setRequestHeader() {}
   send(wire) {
     var body = JSON.parse(wire), answer = answers[body.op](body);
-    asked.push([body.op, body.describe]);
+    asked.push(body.op === 'thumbnail' ? [body.op, body.id, body.message, body.number] : [body.op, body.describe]);
     if (!answer) return;
     this.status = 200;
     this.responseText = JSON.stringify({ status: 200, body: answer });
@@ -43,9 +44,9 @@ function page(message) {
   handlers.configmessage({ data: message, respond: function (r) { answer = r; } });
   return answer;
 }
-function ask(cmd, id) {
+function ask(cmd, id, text) {
   asked = []; sent = [];
-  handlers.appmessage({ payload: { CMD: cmd, SEQ: 1, ID: id || '' } });
+  handlers.appmessage({ payload: { CMD: cmd, SEQ: 1, ID: id || '', TEXT: text } });
   return sent.filter(function (m) { return m.CMD !== 'canned' && m.CMD !== 'thumb'; }).map(function (m) { return [m.CMD, m.DATA.split(/[\x1e\x1f]/)]; });
 }
 
@@ -73,12 +74,32 @@ assert(!sent.some(function (m) { return m.CMD === 'thumb'; }));
 page({ type: 'photoMode', mode: 'thumbnail' });
 start();
 function thumb() { return sent.filter(function (m) { return m.CMD === 'thumb'; }); }
-var PNG = [137, 80, 78, 71, 13, 10, 26, 10];
+var first, PNG = [137, 80, 78, 71, 13, 10, 26, 10];
 chat = ask('messages', 'demo-1');
-assert.deepStrictEqual(asked, [['messages', false], ['thumbnail', undefined]], 'should not ask the model');
-assert.deepStrictEqual([thumb().length, thumb()[0].IMAGE, thumb()[0].DATA], [1, PNG, chat[0][1][5]], 'should carry the number of its message');
+assert.deepStrictEqual(asked, [['messages', false]], 'should not ask the model, nor for a photo before the watch does');
+var number = chat[0][1][5].split('/')[0];
+assert.deepStrictEqual(chat[0][1][5], number + '/1');
+ask('photo', 'demo-1', number);
+assert.deepStrictEqual(asked, [['thumbnail', 'demo-1', 'm1', 0]]);
+assert.deepStrictEqual([thumb().length, thumb()[0].IMAGE, thumb()[0].DATA], [1, PNG, number]);
 popup = ask('newest');
-assert.deepStrictEqual([popup.length, thumb().length, thumb()[0].IMAGE, thumb()[0].DATA], [1, 1, PNG, popup[0][1][10]]);
+assert.deepStrictEqual([popup.length, popup[0][1][10]], [1, number + '/1'], 'should keep its number, so that the watch keeps the photo');
+
+// Several in one message.
+count = 3;
+start();
+first = Number(ask('messages', 'demo-1')[0][1][5].split('/')[0]);
+assert.strictEqual(ask('messages', 'demo-1')[0][1][5], first + '/3');
+ask('photo', 'demo-1', String(first + 1));
+assert.deepStrictEqual([asked, thumb()[0].IMAGE, thumb()[0].DATA], [[['thumbnail', 'demo-1', 'm1', 1]], PNG, String(first + 1)]);
+[first + 2, 999].forEach(function (n) {
+  ask('photo', 'demo-1', String(n));
+  assert.deepStrictEqual([thumb().length, thumb()[0].IMAGE, thumb()[0].DATA], [1, undefined, String(n)], 'should say when there is none');
+});
+count = undefined;
+start();
+assert(/^\d+\/1$/.test(ask('messages', 'demo-1')[0][1][5]), 'an older computer gives one');
+count = 1;
 
 Pebble.getActiveWatchInfo = function () { return { platform: 'flint' }; };
 start();

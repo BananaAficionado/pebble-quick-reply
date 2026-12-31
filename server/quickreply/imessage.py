@@ -7,6 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from functools import partial
 
 from .model import Message, Offline, Thread, Uncertain
 from .pictures import LONGEST, MOST_BYTES
@@ -77,16 +78,25 @@ class IMessage:
     def _message(self, m):
         said = m.get("text") or ""
         text = said.replace("\ufffc", "").strip()
+        # A link's preview comes as attachments too, which nobody sent.
+        sent = [] if text and "URLBalloon" in str(m.get("balloonBundleId")) else m.get("attachments") or []
         # A GIF comes as it is, not as a smaller copy.
-        photos = [a for a in m.get("attachments") or [] if a.get("guid") and str(a.get("mimeType") or "").startswith("image/")
+        photos = [a for a in sent if a.get("guid") and str(a.get("mimeType") or "").startswith("image/")
                   and a["mimeType"] != "image/gif" and not a.get("isSticker")]
-        if not text:
+        if text:
+            # Words can come with a photo, and the watch shows it beside the note this makes.
+            if photos:
+                text = "[Photo] " + text
+            elif any(str(a.get("mimeType") or "").startswith(("image/", "video/", "audio/")) for a in sent):
+                text = "[Attachment] " + text
+        else:
             text = "[Photo]" if photos else "[Attachment]" if m.get("attachments") or "\ufffc" in said else "[Message]"
         handle = (m.get("handle") or {}).get("address", "")
         me = bool(m.get("isFromMe"))
+        fetch = tuple(partial(self._photo, a) for a in photos)
         return Message(m["guid"], text, int((m.get("dateCreated") or 0) / 1000), me,
                        "" if me or not handle else self._name(handle).split()[0],
-                       (lambda: self._photo(photos[-1])) if photos else None, read=not me and bool(m.get("dateRead")))
+                       fetch[-1] if fetch else None, pictures=fetch, read=not me and bool(m.get("dateRead")))
 
     def threads(self):
         # BlueBubbles sorts only within each page, so every page is needed to find the latest chats.

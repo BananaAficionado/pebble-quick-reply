@@ -165,13 +165,14 @@ def label(files):
     return "[Photo]" if "image" in kinds else {"video": "[Video]", "audio": "[Voice message]"}.get(kinds[0], "[File]")
 
 
-def thumb(files):
+def thumb(file):
     """The address of the biggest of the smaller copies that Slack makes of a photo, or None."""
-    for f in reversed([f for f in files if is_photo(f) and f["mimetype"] != "image/gif" and not f.get("is_external")]):
-        for size in (1024, 960, 720, 480, 360):
-            address = urllib.parse.urlsplit(str(f.get("thumb_%d" % size) or ""))
-            if address.scheme == "https" and address.netloc == FILES:
-                return address.geturl()
+    if not is_photo(file) or file["mimetype"] == "image/gif" or file.get("is_external"):
+        return None
+    for size in (1024, 960, 720, 480, 360):
+        address = urllib.parse.urlsplit(str(file.get("thumb_%d" % size) or ""))
+        if address.scheme == "https" and address.netloc == FILES:
+            return address.geturl()
     return None
 
 
@@ -441,9 +442,9 @@ class Workspace:
         with self._changed:
             old = [t.messages[new["ts"]] for (where, _), t in self._talks.items() if where == channel and new.get("ts") in t.messages]
         if old:
-            text, picture = self._content(new)
+            text, pictures = self._content(new)
             for m in old:
-                m.text, m.picture = text, picture
+                m.text, m.picture, m.pictures = text, pictures[-1] if pictures else None, pictures
 
     def _look_up(self, key):
         """What was said before, and what was missed. One or two questions, as Slack may allow only one a minute."""
@@ -530,16 +531,16 @@ class Workspace:
     def _content(self, event):
         text = plain(said(event), lambda user: self._person(user)[0], lambda channel: self._place(channel, False)["title"].lstrip("#"))
         files = [f for f in event.get("files") or [] if isinstance(f, dict)]
-        address = thumb(files)
+        pictures = tuple(functools.partial(self._photo, address) for address in map(thumb, files) if address)
         if files:
             text = ("%s %s" % (label(files), text)).strip()
-        return text or "[Message]", (lambda: self._photo(address)) if address else None
+        return text or "[Message]", pictures
 
     def _message(self, event):
-        me, (text, picture) = event.get("user") == self._me, self._content(event)
+        me, (text, pictures) = event.get("user") == self._me, self._content(event)
         who = "" if me else event.get("username") or (self._person(event["user"])[1] if event.get("user") else
                                                       (event.get("bot_profile") or {}).get("name") or "An app")
-        return Message(event["ts"], text, int(float(event["ts"])), me, who, picture)
+        return Message(event["ts"], text, int(float(event["ts"])), me, who, pictures[-1] if pictures else None, pictures=pictures)
 
     def _photo(self, address):
         status, headers, data = _fetch("GET", address, self._token)

@@ -57,7 +57,7 @@ def run(service, request):
             if not words["note"] and thread.group and message.who:
                 words["text"] = "%s: %s" % (message.who, message.text)
             return 200, {"canned": service.canned, "photos": service.sees, "thread": dict(
-                row(service, thread, describe), **words, who=message.who, group=thread.group, waiting=thread.waiting, message=message.id, photo=bool(message.picture), describing=looking)}
+                row(service, thread, describe), **words, who=message.who, group=thread.group, waiting=thread.waiting, message=message.id, photo=bool(message.picture), photos=message.photos, describing=looking)}
         thread = service.thread(str(request.get("id")))
         if op in ("messages", "described"):
             messages, looking = service.messages(thread), []
@@ -69,10 +69,11 @@ def run(service, request):
             if op == "described":
                 wait(looking, timeout=40)
             return 200, {"describing": any(not job.done() for job in looking),
-                         "messages": [{"id": m.id, "me": m.me, "who": m.who, "ts": m.ts, "photo": bool(m.picture), **said(service, thread, m, describe)}
+                         "messages": [{"id": m.id, "me": m.me, "who": m.who, "ts": m.ts, "photo": bool(m.picture), "photos": m.photos, **said(service, thread, m, describe)}
                                       for m in messages]}
         if op == "thumbnail":
-            small = service.thumbnail(thread, str(request.get("message")), int(request.get("width")), int(request.get("height")))
+            small = service.thumbnail(thread, str(request.get("message")), int(request.get("width")), int(request.get("height")),
+                                      None if request.get("number") is None else int(request.get("number")))
             return 200, {"png": base64.b64encode(small).decode()}
         if op == "suggestions":
             return 200, {"suggestions": service.suggestions(thread)}

@@ -225,6 +225,10 @@ static void on_message(const char *cmd, uint32_t seq, const char *id, const char
     g_suggesting = false;
     table_parse(&g_suggestions, error ? "" : data);
     reply_window_update();
+  } else if (!strcmp(cmd, "thumb")) {
+    photos_missing(atoi(data));
+  } else if (!strcmp(cmd, "photo")) {
+    photos_missing(0);  // The phone is out of reach.
   } else if (!strcmp(cmd, "reply")) {
     confirm_window_result(seq, error);
   }
@@ -233,9 +237,14 @@ static void on_message(const char *cmd, uint32_t seq, const char *id, const char
 static void on_thumb(const char *id, const char *number, const uint8_t *png, size_t size) {
   // One for a chat that has since been closed would only push out those of the chat showing.
   if (!g_popup && !chat_window_shows(id)) return;
-  if (!thumbs_add(number, png, size)) return;
+  if (!photos_add(atoi(number), png, size)) return;
   popup_window_thumb();
   chat_window_thumb();
+}
+
+static void on_photos(void) {
+  popup_window_photos();
+  chat_window_photos();
 }
 
 static void load(Window *window) {
@@ -288,10 +297,11 @@ int main(void) {
   // Lists and long messages scroll with a finger, and a swipe right goes back.
   app_touch_navigation_enable(true);
 #endif
+  photos_init(on_photos);
   comm_init(on_message, on_thumb);
   s_ready_timer = app_timer_register(15000, on_no_phone, NULL);
   app_event_loop();
-  thumbs_clear();
+  photos_clear();
   table_free(&s_threads);
   table_free(&g_canned);
   table_free(&g_suggestions);

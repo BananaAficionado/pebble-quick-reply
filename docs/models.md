@@ -164,7 +164,10 @@ In the Pebble app, open Quick Reply's settings and choose under **Photos** what 
 | **Thumbnail** | The same, with a small picture below it. Not on the Pebble 2 Duo, as photos aren't recognisable in black and white at that size | Only your own computer, phone and watch |
 | **Description** | Sam sent a photo: a dog on a beach | The model you use, so a company if it's theirs |
 
-A **thumbnail** comes a moment after the words, for the last 3 photos in a chat you open. It's good enough to recognise somebody, not
+When one iMessage or Slack message has several photos, swipe left and right on them, or press down and up to go through them. The other
+services send each photo as a message of its own.
+
+A **thumbnail** comes a moment after the words, as you scroll to it. It's good enough to recognise somebody, not
 to read a screenshot. It works with any model or none, and whether or not the model may look at photos.
 
 A **description** needs photos turned on for your model, as above. It comes when the model has looked, and the list of conversations shows

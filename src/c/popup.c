@@ -33,7 +33,9 @@ static AppTimer *s_leave_timer;
 // The colour covers the screen while waiting (0) and snaps up into the banner (1000).
 static Fx s_open_fx;
 static int s_open;
-static int s_body_height, s_note_height;  // Measured once: too slow to do for every frame.
+static int s_body_height;
+static GRect s_note;  // Where the photos and what's said about them go, with no height if there are none.
+// Both are measured once: too slow to do for every frame.
 static char *s_next;  // Shown once the colour has covered the last message.
 static AppTimer *s_wait_timer;
 static int s_since, s_waited, s_cost;  // When it started waiting, for how long, and what a frame takes to draw.
@@ -160,10 +162,11 @@ static void draw_content(Layer *layer, GContext *ctx) {
     y += NAME_HEIGHT + fx_mix(30, 0, s_open);
     draw_app(ctx, m[1], m[4], g_look.style, fonts_get_system_font(FONT_SMALL), GRect(SIDE, y, width, 22), TEXT_ALIGN, g_look.dim, color);
     y += FROM_HEIGHT + fx_mix(30, 0, s_open);
-    if (s_note_height) {
+    if (s_note.size.h) {
       y += 6;
-      draw_note(ctx, GRect(SIDE, y, width, s_note_height), m[7], thumbs_get(m[10]), g_look.bubble, TEXT_ALIGN);
-      y += s_note_height;
+      photos_frame();
+      draw_note(ctx, GRect(SIDE, y, width, s_note.size.h), m[7], m[10], g_look.bubble, TEXT_ALIGN, true, true);
+      y += s_note.size.h;
     }
     graphics_context_set_text_color(ctx, g_look.fore);
     int h = s_body_height;
@@ -216,16 +219,45 @@ static void next_frame(void *unused) {
 // The bubble has landed as the icon. From now on it only grows and shrinks with the colour.
 static void on_opened(void) { s_waited = 0; }
 
+static void open_reply(void);
+
+static bool on_sideways(GPoint from, int dx, bool done, int speed) {
+  from.y -= scroll_layer_get_content_offset(s_scroll).y;
+  if (!s_note.size.h || !grect_contains_point(&s_note, &from)) return false;
+  if (done) photos_let_go(s_message.cell[0][10], dx, speed);
+  else photos_drag(s_message.cell[0][10], dx);
+  return true;
+}
+
+static void go_back(void) {
+  if (s_next) return;
+  popup_touched();
+  if (!popup_next()) popup_close(false);
+}
+
+static void on_swipe(bool right) {
+  if (right) go_back();
+  else open_reply();
+}
+
+static void take_swipes(void) {
+  bool several = s_message.count && s_note.size.h && photos_count(s_message.cell[0][10]) > 1;
+  swipes_take(several, s_scroll, on_sideways, on_swipe);
+}
+
 // Makes room for the words of the message showing.
 static void measure(void) {
   GRect bounds = layer_get_bounds(window_get_root_layer(s_window));
   const char *note = s_message.cell[0][7];
-  s_note_height = note[0] && !s_notice ? note_height(note, thumbs_get(s_message.cell[0][10]), bounds.size.w - SIDE - RIGHT) : 0;
-  s_body_height = text_height(s_message.cell[0][s_notice ? 9 : 3], body_font(), bounds.size.w - SIDE - RIGHT);
-  int height = BANNER + 2 + NAME_HEIGHT + FROM_HEIGHT + s_note_height + 6 + s_body_height + FIT(60, 20, 18);
+  int width = bounds.size.w - SIDE - RIGHT;
+  s_note = GRect(SIDE, BANNER + 2 + NAME_HEIGHT + FROM_HEIGHT + 6, width,
+                 note[0] && !s_notice ? note_height(note, s_message.cell[0][10], width) : 0);
+  s_body_height = text_height(s_message.cell[0][s_notice ? 9 : 3], body_font(), width);
+  int height = BANNER + 2 + NAME_HEIGHT + FROM_HEIGHT + s_note.size.h + 6 + s_body_height + FIT(60, 20, 18);
   if (height < bounds.size.h) height = bounds.size.h;
   layer_set_frame(s_content, GRect(0, 0, bounds.size.w, height));
   scroll_layer_set_content_size(s_scroll, GSize(bounds.size.w, height));
+  if (window_stack_get_top_window() == s_window) take_swipes();
 }
 
 static void open_chat(void) {
@@ -365,6 +397,10 @@ void popup_window_thumb(void) {
   layer_mark_dirty(s_content);
 }
 
+void popup_window_photos(void) {
+  if (s_window) layer_mark_dirty(s_content);
+}
+
 bool popup_waiting(void) { return s_waiting_count > 0; }
 
 void popup_end_chat(void) {
@@ -432,15 +468,26 @@ static void on_select(ClickRecognizerRef recognizer, void *context) {
 
 static void on_button(ClickRecognizerRef recognizer, void *context) { popup_touched(); }
 
-static void on_back(ClickRecognizerRef recognizer, void *context) {
-  if (s_next) return;
-  popup_touched();
-  if (!popup_next()) popup_close(false);
+static void on_back(ClickRecognizerRef recognizer, void *context) { go_back(); }
+
+// Goes through the photos on the screen before scrolling on.
+static void on_scroll(ClickRecognizerRef recognizer, void *context) {
+  bool down = click_recognizer_get_button_id(recognizer) == BUTTON_ID_DOWN;
+  if (s_message.count && s_note.size.h) {
+    const char *photos = s_message.cell[0][10];
+    GRect box = note_photos(s_note, photos);
+    int top = box.origin.y + scroll_layer_get_content_offset(s_scroll).y;
+    if (top >= 0 && top + box.size.h <= layer_get_bounds(scroll_layer_get_layer(s_scroll)).size.h && photos_step(photos, down ? 1 : -1)) return;
+  }
+  if (down) scroll_layer_scroll_down_click_handler(recognizer, s_scroll);
+  else scroll_layer_scroll_up_click_handler(recognizer, s_scroll);
 }
 
 static void click_config(void *context) {
   window_single_click_subscribe(BUTTON_ID_SELECT, on_select);
   window_single_click_subscribe(BUTTON_ID_BACK, on_back);
+  window_single_repeating_click_subscribe(BUTTON_ID_UP, 100, on_scroll);
+  window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 100, on_scroll);
   // Beside the scrolling, which has these buttons already.
   window_raw_click_subscribe(BUTTON_ID_UP, on_button, NULL, NULL);
   window_raw_click_subscribe(BUTTON_ID_DOWN, on_button, NULL, NULL);
@@ -449,6 +496,7 @@ static void click_config(void *context) {
 static void on_tap(GPoint at) { open_reply(); }
 static void appear(Window *window) {
   taps_start(on_tap, popup_touched);
+  take_swipes();
   // Back from the chat by a swipe. Once this is done, as windows can't be changed from here.
   if (s_in_chat && !s_leave_timer) s_leave_timer = app_timer_register(1, leave, NULL);
 }
@@ -473,6 +521,7 @@ static void load(Window *window) {
   layer_add_child(root, s_hint);
   s_open = s_error_in = 0;
   s_notice = s_touched = s_read = s_in_chat = false;
+  s_note = GRectZero;
   s_error[0] = 0;
   s_since = fx_clock();
   next_frame(NULL);

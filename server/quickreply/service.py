@@ -147,22 +147,23 @@ class Service:
                 jobs.append(job)
         return jobs
 
-    def thumbnail(self, thread, message_id, width, height):
-        """A photo small enough for the watch, or nothing. No model sees it."""
+    def thumbnail(self, thread, message_id, width, height, number=None):
+        """A photo small enough for the watch, or nothing. No model sees it. `number` says which, if the message has several."""
         width, height = min(max(width, 16), 200), min(max(height, 16), 200)
-        key = (thread.id, message_id, width, height)
+        key = (thread.id, message_id, number, width, height)
         with self._shrinking:  # One at a time, as a whole photo takes a lot of memory.
             if key not in self._thumbs:
-                message = next((m for m in self.messages(thread) if m.id == message_id and m.picture), None)
+                message = next((m for m in self.messages(thread) if m.id == message_id), None)
+                fetch = message and message.photo(number)
                 try:
-                    small = thumbnail(message.picture(), width, height) if message else b""
+                    small = thumbnail(fetch(), width, height) if fetch else b""
                     if message and message.until:
                         return small
                     self._thumbs[key] = small
                 except Exception as e:  # Not what it says, as that can hold an address with a password.
                     print("thumbnail: %s" % type(e).__name__, flush=True)
                     return b""
-                while len(self._thumbs) > 30:
+                while len(self._thumbs) > 60:
                     self._thumbs.popitem(last=False)
             return self._thumbs[key]
 
@@ -174,7 +175,7 @@ class Service:
     def shown(self, thread, message, describe=False):
         """What the watch shows for a message. For a photo: who sent it and, if wanted and known by now, what it shows."""
         who = "You" if message.me else message.who or ("" if thread.group else thread.name.split(" ")[0])
-        return told(message.text, who, self._description(thread, message.id) if describe else "") or message.text
+        return told(message.text, who, self._description(thread, message.id) if describe else "", message.photos) or message.text
 
     def preview(self, thread, describe=False):
         last = self._latest.get(thread.id)

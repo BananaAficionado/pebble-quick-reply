@@ -1,6 +1,7 @@
 import base64
 import contextlib
 import email.policy
+import functools
 import hashlib
 import http.client
 import io
@@ -1569,15 +1570,17 @@ class Slacks(unittest.TestCase):
         with mock.patch.object(slack, "_fetch", return_value=(200, email.message_from_string("Content-Type: image/jpeg"), b"jpeg")) as fetched:
             self.assertEqual(self.slack.messages(found["Sam Lee"])[0].picture(), b"jpeg")
         self.assertEqual(fetched.call_args[0], ("GET", "https://files.slack.com/t/big.jpg", "xoxp-1"))
+        self.fake.say("D1", "Both", files=[image, {"mimetype": "application/pdf"}, image])
+        self.assertEqual([m.photos for m in self.slack.messages(self.titles()["Sam Lee"])], [1, 0, 0, 0, 0, 2])
 
     def test_the_token_goes_with_photos_to_slack_only(self):
         for address in ("https://files.slack.com.evil.example/a.jpg", "https://evil.example/files.slack.com", "http://files.slack.com/a.jpg",
                         "https://files.slack.com@evil.example/a.jpg", "https://files.slack.com:99/a.jpg"):
-            self.assertIsNone(slack.thumb([{"mimetype": "image/png", "thumb_360": address}]), address)
+            self.assertIsNone(slack.thumb({"mimetype": "image/png", "thumb_360": address}), address)
         good = {"mimetype": "image/png", "thumb_360": "https://files.slack.com/a.png"}
-        self.assertTrue(slack.thumb([good]))
-        self.assertIsNone(slack.thumb([dict(good, is_external=True)]))
-        self.assertIsNone(slack.thumb([dict(good, mimetype="image/gif")]))
+        self.assertTrue(slack.thumb(good))
+        self.assertIsNone(slack.thumb(dict(good, is_external=True)))
+        self.assertIsNone(slack.thumb(dict(good, mimetype="image/gif")))
 
     def test_nothing_sent_or_perhaps_sent(self):
         self.fake.say("D1", "Lunch?")
@@ -2271,6 +2274,16 @@ class Photos(unittest.TestCase):
         for kind in ("image/gif", "video/mp4", None):
             other = im._message({"guid": "m", "text": "", "attachments": [{"guid": "a", "mimeType": kind}]})
             self.assertEqual((other.text, other.picture), ("[Attachment]", None))
+        pair = im._message({"guid": "m", "text": "\ufffc\ufffc", "attachments": [{"guid": g, "mimeType": k} for g, k in (("a", "image/png"), ("b", "video/mp4"), ("c", "image/png"))]})
+        Store.kind = "image/png"
+        self.assertEqual([pair.photo(n)() for n in range(pair.photos)], [PHOTO] * 2)
+        self.assertEqual([re.search(r"attachment/(\w+)", path)[1] for path, _ in asked[-2:]], ["a", "c"])
+        # The watch draws a photo beside the note about it, so words sent with one mustn't replace that.
+        words = lambda kind, **more: im._message({"guid": "m", "text": "\ufffcLook!", "attachments": [{"guid": "a", "mimeType": kind}], **more})
+        self.assertEqual((words("image/heic").text, bool(words("image/heic").picture)), ("[Photo] Look!", True))
+        self.assertEqual([words(k).text for k in ("image/gif", "video/mp4", "audio/x-caf")], ["[Attachment] Look!"] * 3)
+        # A link's preview comes as attachments too, which nobody sent.
+        self.assertEqual([m.text for m in (words(None), words("image/png", balloonBundleId="com.apple.messages.URLBalloonProvider"))], ["Look!"] * 2)
 
         matrix = Matrix.__new__(Matrix)
         matrix._url, matrix._token, asked[:] = url, "token", []
@@ -2360,6 +2373,27 @@ class Thumbnails(unittest.TestCase):
             self.assertEqual(ask(message=message), (200, {"png": ""}))
         self.assertEqual(ask(message="b", width="wide")[0], 400)
         self.assertEqual([m["photo"] for m in run(service, {"op": "messages", "id": sam})[1]["messages"]], [False, True, True])
+
+    def test_each_of_several(self):
+        colours = ("red", "blue", "lime")
+        several = tuple(functools.partial(photo, colour=c) for c in colours)
+        demo = Demo()
+        demo._data = {"sam": ("Sam Lee", [Message("a", "[Photo] Look!", 1, who="Sam", picture=several[-1], pictures=several),
+                                          Message("b", "[Photo]", 2, who="Sam", picture=photo)])}
+        service = Service([demo], None, [])
+        self.addCleanup(service.stop)
+        sam = demo.threads()[0].id
+
+        def colour(**more):
+            png = base64.b64decode(run(service, dict({"op": "thumbnail", "id": sam, "message": "a", "width": 144, "height": 110}, **more))[1]["png"])
+            return Image.open(io.BytesIO(png)).convert("RGB").getpixel((5, 5)) if png else None
+        shown = [(255, 0, 0), (0, 0, 255), (0, 255, 0)]
+        self.assertEqual([colour(number=n) for n in (0, 1, 2)], shown)
+        self.assertEqual((colour(), colour(number=3), colour(number=-1)), (shown[-1], None, None))  # An older phone gives no number.
+        self.assertEqual((colour(message="b", number=0), colour(message="b", number=1)), (shown[0], None))
+        self.assertEqual([(m["photos"], m["note"]) for m in run(service, {"op": "messages", "id": sam})[1]["messages"]],
+                         [(3, "Sam sent 3 photos"), (1, "Sam sent a photo")])
+        self.assertEqual(told("[Photo]", "Sam", "a dog", 2), "Sam sent 2 photos, the last: a dog")
 
 
 class PhotosOnTheWatch(unittest.TestCase):

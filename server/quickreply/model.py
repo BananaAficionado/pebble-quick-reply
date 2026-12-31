@@ -18,14 +18,16 @@ SENT = {"[Photo]": "a photo", "[Video]": "a video", "[Voice message]": "a voice 
         "[Location]": "a location", "[Attachment]": "an attachment"}
 
 
-def told(text, who, description=""):
-    """"Sam sent a photo", with any caption on the next line. None for a message that is only words."""
+def told(text, who, description="", photos=1):
+    """"Sam sent a photo", or "3 photos", with any caption on the next line. None for a message that is only words."""
     label = next((s for s in SENT if text == s or text.startswith(s + " ")), None)
     if not label:
         return None
-    said = "%s sent %s" % (who, SENT[label]) if who else "Sent %s" % SENT[label]
+    several = label == "[Photo]" and photos > 1
+    what = "%d photos" % photos if several else SENT[label]
+    said = "%s sent %s" % (who, what) if who else "Sent %s" % what
     if description:
-        said += ": " + description
+        said += (", the last: " if several else ": ") + description
     caption = text[len(label):].strip()
     return "%s\n%s" % (said, caption) if caption else said
 
@@ -37,9 +39,21 @@ class Message:
     ts: int
     me: bool = False
     who: str = ""
-    picture: Optional[Callable] = field(default=None, repr=False, compare=False)  # Fetches the photo, if there is one.
+    picture: Optional[Callable] = field(default=None, repr=False, compare=False)  # Fetches the photo, if there is one, or else the last.
     until: float = 0  # When it disappears, if it does. Nothing may keep it past then.
     read: bool = False  # Whether I read it on another device, if the service says.
+    pictures: tuple = field(default=(), repr=False, compare=False)  # The same for each of them, if there are several.
+
+    @property
+    def photos(self):
+        """How many photos it has."""
+        return len(self.pictures) or int(bool(self.picture))
+
+    def photo(self, number=None):
+        """What fetches one of them, counting from 0, or the one that stands for them all. None if there's no such photo."""
+        if number is None or number == 0 and not self.pictures:
+            return self.picture
+        return self.pictures[number] if 0 <= number < len(self.pictures) else None
 
 
 @dataclass
